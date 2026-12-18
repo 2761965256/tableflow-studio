@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import html
 import re
@@ -55,7 +56,6 @@ from tableflow.file_io import (
     dataframes_to_excel_bytes,
     decode_text,
     detect_delimiter,
-    detect_text_encoding,
     parse_table_bytes,
 )
 from tableflow.library import SCENE_CATEGORIES
@@ -203,6 +203,25 @@ def _excel_export(sheets: dict[str, pd.DataFrame]) -> bytes:
     return dataframes_to_excel_bytes(sheets)
 
 
+def _detect_text_encoding(data: bytes) -> str:
+    """与 tableflow.file_io 相同的编码探测，放在界面层以兼容模块热重载后的旧缓存。"""
+    if not data:
+        return "未识别"
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        candidates = ("utf-16", "utf-8-sig", "utf-8", "gb18030", "big5", "latin-1")
+    else:
+        candidates = ("utf-8-sig", "utf-8", "gb18030", "big5", "latin-1")
+    for encoding in candidates:
+        try:
+            text = data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        if "\x00" in text:
+            continue
+        return encoding
+    return "未识别"
+
+
 @st.cache_data(show_spinner=False, max_entries=8)
 def _file_format_info(data: bytes, filename: str) -> tuple[str, str, str]:
     """返回 (文件类型, 编码, 分隔符) 的展示文案；只用于读取识别报告。"""
@@ -221,7 +240,7 @@ def _file_format_info(data: bytes, filename: str) -> tuple[str, str, str]:
     }
     delimiter_labels = {",": "逗号 (,)", ";": "分号 (;)", "\t": "制表符 (Tab)", "|": "竖线 (|)"}
     try:
-        encoding = detect_text_encoding(data)
+        encoding = _detect_text_encoding(data)
         separator = detect_delimiter(decode_text(data), suffix)
     except Exception:
         return file_type, "未识别", "未识别"
