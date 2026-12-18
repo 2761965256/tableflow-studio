@@ -13,20 +13,23 @@ import plotly.express as px
 import plotly.graph_objects as go
 from pandas.api import types as ptypes
 
+# 柠檬黄为主色，搭配雾蓝、薄荷、蜜桃、淡紫等清爽辅助色
 PALETTE = [
-    "#4F46E5",
-    "#0EA5E9",
-    "#F59E0B",
-    "#EC4899",
-    "#10B981",
-    "#8B5CF6",
-    "#EF4444",
-    "#14B8A6",
-    "#F97316",
-    "#64748B",
+    "#E7B52C",
+    "#5B8DEF",
+    "#5BB9A6",
+    "#F29C6B",
+    "#9B8AFB",
+    "#F277A8",
+    "#36B5A6",
+    "#F28B30",
+    "#8AA1BA",
+    "#F6D67A",
 ]
-INDIGO = "#4F46E5"
+LEMON = "#F2C14E"
 AMBER = "#F59E0B"
+# 兼容旧命名：分组柱状图的主色已从靛蓝改为柠檬黄
+INDIGO = LEMON
 FONT_FAMILY = "Inter, 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', sans-serif"
 MAX_SCATTER_POINTS = 3000
 MAX_LINE_POINTS = 3000
@@ -206,10 +209,10 @@ def correlation_heatmap(corr: pd.DataFrame) -> go.Figure:
             zmin=-1,
             zmax=1,
             zmid=0,
-            colorscale=[[0.0, "#93C5FD"], [0.5, "#FFFFFF"], [1.0, "#FCA5A5"]],
+            colorscale=[[0.0, "#93C5FD"], [0.5, "#FFFFFF"], [1.0, "#FDBA74"]],
             text=text,
             texttemplate="%{text}",
-            textfont=dict(size=11, color="#1E293B"),
+            textfont=dict(size=11, color="#1F2937"),
             hovertemplate="%{y} × %{x}<br>r = %{z:.3f}<extra></extra>",
             colorbar=dict(title="r", thickness=12, outlinewidth=0, tickfont=dict(size=11)),
             xgap=3,
@@ -385,7 +388,7 @@ def scatter_figure(
         color=color if color is not None else None,
         opacity=0.72,
         color_discrete_sequence=PALETTE,
-        color_continuous_scale="Blues",
+        color_continuous_scale=["#FFF4CF", "#F5C84B", "#B8860B"],
         labels={x: x, y: y, color: color or ""} if color is not None else {x: x, y: y},
     )
     fig.update_traces(marker=dict(size=8, line=dict(width=0)))

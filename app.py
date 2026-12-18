@@ -108,282 +108,8 @@ OPERATOR_LABELS_UI = {"加法 (+)": "add", "减法 (-)": "sub", "乘法 (×)": "
 # 样式
 # ---------------------------------------------------------------------------
 
-APP_CSS = """
-<style>
-:root {
-  --tf-ink: #0F172A;
-  --tf-muted: #64748B;
-  --tf-line: #E7EAF3;
-  --tf-indigo: #4F46E5;
-  --tf-bg: #F6F7FB;
-}
-.stApp {
-  background:
-    radial-gradient(1100px 500px at 6% -10%, #E0E7FF 0%, rgba(224, 231, 255, 0) 55%),
-    radial-gradient(950px 460px at 98% 0%, #CFFAFE 0%, rgba(207, 250, 254, 0) 55%),
-    var(--tf-bg);
-  color: var(--tf-ink);
-}
-header[data-testid="stHeader"] { background: transparent; }
-.block-container { max-width: 1240px; padding-top: 1.35rem; padding-bottom: 3rem; }
-[data-testid="stSidebar"] { background: #FFFFFF; border-right: 1px solid var(--tf-line); }
-[data-testid="stSidebar"] > div:first-child { padding-top: 1.1rem; }
-
-/* 主视觉 */
-.tf-hero {
-  position: relative;
-  overflow: hidden;
-  padding: 1.6rem 1.9rem 1.45rem;
-  margin-bottom: 1.05rem;
-  border-radius: 24px;
-  background: linear-gradient(118deg, #111827 0%, #1E1B4B 42%, #312E81 72%, #0E7490 132%);
-  color: #FFFFFF;
-  box-shadow: 0 22px 46px -26px rgba(49, 46, 129, 0.78);
-}
-.tf-hero::after {
-  content: "";
-  position: absolute;
-  right: -90px;
-  top: -120px;
-  width: 330px;
-  height: 330px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(103, 232, 249, 0.35) 0%, rgba(103, 232, 249, 0) 68%);
-  pointer-events: none;
-}
-.tf-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-  color: #C7D2FE;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  padding: 0.28rem 0.65rem;
-  border-radius: 999px;
-  text-transform: uppercase;
-}
-.tf-hero h1 {
-  margin: 0.65rem 0 0.35rem;
-  font-size: clamp(1.85rem, 3vw, 2.55rem);
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.12;
-  color: #FFFFFF;
-}
-.tf-hero h1 span {
-  background: linear-gradient(90deg, #A5B4FC, #67E8F9);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-.tf-hero p {
-  margin: 0;
-  max-width: 760px;
-  color: #DDE4FF;
-  font-size: 0.97rem;
-  line-height: 1.68;
-}
-.tf-hero-tags { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.95rem; }
-.tf-hero-tag {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: #E0E7FF;
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  padding: 0.24rem 0.58rem;
-  border-radius: 999px;
-}
-
-/* 侧边栏 */
-.tf-brand { display: flex; align-items: center; gap: 0.7rem; padding: 0.15rem 0 0.85rem; }
-.tf-brand-logo {
-  width: 2.35rem;
-  height: 2.35rem;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #4F46E5, #0EA5E9);
-  display: grid;
-  place-items: center;
-  color: #FFFFFF;
-  font-weight: 800;
-  font-size: 1.02rem;
-  box-shadow: 0 8px 18px -8px rgba(79, 70, 229, 0.75);
-  flex: 0 0 auto;
-}
-.tf-brand-title { font-weight: 800; font-size: 1.03rem; color: #0F172A; line-height: 1.2; }
-.tf-brand-sub { font-size: 0.7rem; color: #94A3B8; margin-top: 0.14rem; }
-.tf-side-label {
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.09em;
-  color: #94A3B8;
-  text-transform: uppercase;
-  margin: 0.45rem 0 0.35rem;
-}
-.tf-side-card {
-  border: 1px solid var(--tf-line);
-  background: linear-gradient(180deg, #F8FAFF, #FFFFFF);
-  border-radius: 16px;
-  padding: 0.85rem 0.9rem;
-  margin: 0.35rem 0 0.55rem;
-}
-.tf-side-file {
-  font-weight: 750;
-  font-size: 0.88rem;
-  color: #1E293B;
-  overflow-wrap: anywhere;
-  line-height: 1.45;
-}
-.tf-side-meta { color: #64748B; font-size: 0.74rem; margin-top: 0.25rem; line-height: 1.5; }
-.tf-side-stats { display: flex; gap: 0.4rem; margin-top: 0.6rem; }
-.tf-side-stat {
-  flex: 1;
-  background: #FFFFFF;
-  border: 1px solid var(--tf-line);
-  border-radius: 10px;
-  padding: 0.4rem 0.35rem;
-  text-align: center;
-}
-.tf-side-stat b { display: block; font-size: 0.98rem; color: #312E81; line-height: 1.3; }
-.tf-side-stat span { font-size: 0.66rem; color: #94A3B8; }
-.tf-side-foot {
-  margin-top: 0.9rem;
-  padding-top: 0.75rem;
-  border-top: 1px dashed var(--tf-line);
-  color: #94A3B8;
-  font-size: 0.7rem;
-  line-height: 1.65;
-}
-
-/* 指标卡 */
-[data-testid="stMetric"] {
-  background: #FFFFFF;
-  border: 1px solid var(--tf-line);
-  border-radius: 16px;
-  padding: 13px 16px 11px;
-  box-shadow: 0 14px 28px -26px rgba(15, 23, 42, 0.5);
-}
-[data-testid="stMetricLabel"] p { color: #64748B !important; font-size: 0.79rem !important; font-weight: 600; }
-[data-testid="stMetricValue"] { color: #0F172A; font-weight: 800; }
-
-/* 标签页 */
-.stTabs [data-baseweb="tab-list"] {
-  gap: 0.32rem;
-  background: rgba(255, 255, 255, 0.82);
-  border: 1px solid var(--tf-line);
-  border-radius: 15px;
-  padding: 0.34rem;
-  box-shadow: 0 14px 30px -28px rgba(15, 23, 42, 0.4);
-}
-.stTabs [data-baseweb="tab"] {
-  height: 2.4rem;
-  padding: 0 1rem;
-  border-radius: 10px;
-  color: #64748B;
-  font-weight: 650;
-  font-size: 0.9rem;
-}
-.stTabs [aria-selected="true"] { background: #EEF2FF !important; color: #4338CA !important; }
-.stTabs [data-baseweb="tab-highlight"],
-.stTabs [data-baseweb="tab-border"] { display: none; }
-.stTabs [data-baseweb="tab-panel"] { padding-top: 0.35rem; }
-
-/* 标题 */
-.tf-section-title {
-  font-size: 1.14rem;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  color: #0F172A;
-  margin: 0.95rem 0 0.18rem;
-}
-.tf-section-sub { font-size: 0.83rem; color: #64748B; margin: 0 0 0.75rem; line-height: 1.6; }
-.tf-sub-title { font-size: 0.94rem; font-weight: 750; color: #1E293B; margin: 0.2rem 0 0.55rem; }
-
-/* 欢迎页步骤卡 */
-.tf-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8rem; margin: 0.55rem 0 1.15rem; }
-.tf-step {
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid var(--tf-line);
-  border-radius: 18px;
-  padding: 1rem 1rem 0.95rem;
-  box-shadow: 0 18px 34px -30px rgba(15, 23, 42, 0.45);
-}
-.tf-step-no {
-  display: inline-grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 10px;
-  background: #EEF2FF;
-  color: #4338CA;
-  font-weight: 800;
-  font-size: 0.76rem;
-  margin-bottom: 0.55rem;
-}
-.tf-step h4 { margin: 0 0 0.28rem; font-size: 0.95rem; color: #0F172A; }
-.tf-step p { margin: 0; font-size: 0.8rem; color: #64748B; line-height: 1.62; }
-.tf-welcome-panel {
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid var(--tf-line);
-  border-radius: 20px;
-  padding: 1.05rem 1.2rem 1.1rem;
-  margin-top: 0.25rem;
-  box-shadow: 0 20px 40px -34px rgba(15, 23, 42, 0.5);
-}
-.tf-welcome-panel h4 { margin: 0 0 0.2rem; font-size: 1rem; color: #0F172A; }
-.tf-welcome-panel p { margin: 0 0 0.65rem; font-size: 0.82rem; color: #64748B; }
-.tf-capability-row { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.4rem; }
-.tf-capability {
-  font-size: 0.75rem;
-  color: #475569;
-  background: #FFFFFF;
-  border: 1px solid var(--tf-line);
-  border-radius: 999px;
-  padding: 0.3rem 0.65rem;
-}
-@media (max-width: 900px) {
-  .tf-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tf-hero { padding: 1.3rem 1.2rem 1.2rem; border-radius: 20px; }
-  .block-container { padding-top: 1rem; }
-}
-@media (max-width: 560px) {
-  .tf-steps { grid-template-columns: 1fr; }
-}
-
-/* 按钮与输入 */
-button[kind="primary"],
-button[data-testid="stBaseButton-primary"],
-button[data-testid="stBaseButton-primaryFormSubmit"] {
-  background: linear-gradient(135deg, #4F46E5, #4338CA) !important;
-  border: 1px solid #4338CA !important;
-  color: #FFFFFF !important;
-  box-shadow: 0 10px 20px -14px rgba(79, 70, 229, 0.9);
-}
-button[kind="primary"]:hover,
-button[data-testid="stBaseButton-primary"]:hover,
-button[data-testid="stBaseButton-primaryFormSubmit"]:hover { filter: brightness(1.06); border-color: #3730A3 !important; }
-.stButton > button, .stDownloadButton > button, .stFormSubmitButton > button { border-radius: 10px; font-weight: 600; }
-[data-testid="stVerticalBlockBorderWrapper"] { border-radius: 16px; }
-div[data-testid="stExpander"] details {
-  border-radius: 14px;
-  border-color: var(--tf-line);
-  background: rgba(255, 255, 255, 0.74);
-}
-.tf-tip {
-  border-left: 3px solid #818CF8;
-  background: #F5F7FF;
-  border-radius: 0 10px 10px 0;
-  padding: 0.6rem 0.8rem;
-  color: #475569;
-  font-size: 0.81rem;
-  line-height: 1.65;
-  margin-top: 0.6rem;
-}
-</style>
-"""
-st.markdown(APP_CSS, unsafe_allow_html=True)
+APP_CSS_PATH = Path(__file__).resolve().parent / "assets" / "styles.css"
+st.markdown(f"<style>{APP_CSS_PATH.read_text(encoding='utf-8')}</style>", unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -657,6 +383,43 @@ def _plotly(fig: Any) -> None:
     st.plotly_chart(fig, width="stretch", theme=None, config=PLOTLY_CONFIG)
 
 
+def _quality_status(level: str, message: str) -> tuple[str, str]:
+    """把体检结论文案映射为粉彩状态标签（文案与颜色）。"""
+    if level == "success":
+        return "健康", "tf-tag-mint"
+    if "完全重复" in message:
+        return "需去重", "tf-tag-pink"
+    if "缺失率达到" in message:
+        return "高缺失", "tf-tag-pink"
+    if "缺失值" in message:
+        return "有缺失", "tf-tag-lemon"
+    if "只有一个取值" in message:
+        return "常量列", "tf-tag-sky"
+    return "需关注", "tf-tag-lemon"
+
+
+def _quality_card_html(notes: list[tuple[str, str]]) -> str:
+    warning_count = sum(1 for level, _ in notes if level != "success")
+    summary = f"{warning_count} 项需处理" if warning_count else "状态良好"
+    summary_class = "tf-tag-lemon" if warning_count else "tf-tag-mint"
+    rows = []
+    for level, message in notes:
+        label, tag_class = _quality_status(level, message)
+        rows.append(
+            '<div class="tf-insight-row">'
+            f'<span class="tf-tag {tag_class}">{label}</span>'
+            f'<span class="tf-insight-text">{html.escape(message)}</span>'
+            "</div>"
+        )
+    return (
+        '<div class="tf-insight-card">'
+        f'<div class="tf-insight-head"><span class="tf-insight-title">体检结论</span>'
+        f'<span class="tf-tag {summary_class}">{summary}</span></div>'
+        + "".join(rows)
+        + "</div>"
+    )
+
+
 def _suggest_x_column(df: pd.DataFrame) -> str:
     """为折线图优先挑选日期 / 时间列。"""
     columns = [str(column) for column in df.columns]
@@ -707,15 +470,16 @@ def _render_hero() -> None:
     st.markdown(
         """
         <div class="tf-hero">
-          <div class="tf-kicker">Streamlit · Pandas · Plotly</div>
-          <h1>表析 <span>TableFlow</span></h1>
-          <p>上传表格，几步完成数据体检、清洗、汇总统计、分组归类与可视化，最后导出可直接交付的 CSV 或 Excel 工作簿。</p>
-          <div class="tf-hero-tags">
-            <span class="tf-hero-tag">零代码</span>
-            <span class="tf-hero-tag">CSV / TSV / XLSX</span>
-            <span class="tf-hero-tag">实时预览</span>
-            <span class="tf-hero-tag">可撤销清洗</span>
-            <span class="tf-hero-tag">多表导出</span>
+          <div class="tf-hero-main">
+            <div class="tf-kicker">Streamlit · Pandas · Plotly</div>
+            <h1>表析 <span>TableFlow</span></h1>
+            <p>上传表格，几步完成数据体检、清洗、汇总统计、分组归类与可视化，最后导出可直接交付的 CSV 或 Excel 工作簿。</p>
+          </div>
+          <div class="tf-hero-side">
+            <span class="tf-tag tf-tag-lemon">零代码</span>
+            <span class="tf-tag tf-tag-mint">CSV / XLSX</span>
+            <span class="tf-tag tf-tag-sky">实时预览</span>
+            <span class="tf-tag tf-tag-lav">可撤销清洗</span>
           </div>
         </div>
         """,
@@ -729,22 +493,22 @@ def _render_welcome() -> None:
         """
         <div class="tf-steps">
           <div class="tf-step">
-            <div class="tf-step-no">01</div>
+            <div class="tf-step-no step-lemon">01</div>
             <h4>导入数据</h4>
             <p>在左侧上传 CSV、TSV、TXT 或 XLSX 文件，也可以直接载入内置销售 / 员工绩效示例。</p>
           </div>
           <div class="tf-step">
-            <div class="tf-step-no">02</div>
+            <div class="tf-step-no step-mint">02</div>
             <h4>体检与清洗</h4>
             <p>查看缺失、重复与字段类型；按需填充缺失值、去重、清理文本、转换类型、创建计算列。</p>
           </div>
           <div class="tf-step">
-            <div class="tf-step-no">03</div>
+            <div class="tf-step-no step-sky">03</div>
             <h4>统计与分析</h4>
             <p>一键计算汇总、均值、最值、标准差；按分类字段分组聚合，或统计归类频次与占比。</p>
           </div>
           <div class="tf-step">
-            <div class="tf-step-no">04</div>
+            <div class="tf-step-no step-peach">04</div>
             <h4>可视化与导出</h4>
             <p>用柱状图、折线图、散点图、直方图、箱线图和环形图观察规律，导出 CSV 或 Excel 工作簿。</p>
           </div>
@@ -788,15 +552,15 @@ def _render_welcome() -> None:
         st.markdown(
             """
             <div class="tf-capability-row">
-              <span class="tf-capability">描述统计</span>
-              <span class="tf-capability">分组求和 / 均值 / 最值</span>
-              <span class="tf-capability">归类频次与占比</span>
-              <span class="tf-capability">缺失值处理</span>
-              <span class="tf-capability">重复值处理</span>
+              <span class="tf-capability tf-cap-lemon">描述统计</span>
+              <span class="tf-capability tf-cap-mint">分组求和 / 均值 / 最值</span>
+              <span class="tf-capability tf-cap-sky">归类频次与占比</span>
+              <span class="tf-capability tf-cap-peach">缺失值处理</span>
+              <span class="tf-capability tf-cap-lav">重复值处理</span>
               <span class="tf-capability">类型转换</span>
               <span class="tf-capability">计算列</span>
-              <span class="tf-capability">6 种图表</span>
-              <span class="tf-capability">Excel 多表导出</span>
+              <span class="tf-capability tf-cap-lemon">6 种图表</span>
+              <span class="tf-capability tf-cap-mint">Excel 多表导出</span>
             </div>
             """,
             unsafe_allow_html=True,
@@ -900,13 +664,18 @@ def _render_sidebar() -> None:
     if working is not None:
         missing_cells = int(working.isna().sum().sum())
         source_label = "示例数据" if st.session_state.get("source_kind") == "sample" else "上传文件"
+        source_tag_class = "tf-tag-sky" if st.session_state.get("source_kind") == "sample" else "tf-tag-lav"
         applied_steps = len(st.session_state.get("undo") or [])
-        status = f"已应用 {applied_steps} 步清洗" if applied_steps else "尚未清洗"
+        status_label = f"已清洗 {applied_steps} 步" if applied_steps else "尚未清洗"
+        status_tag_class = "tf-tag-mint" if applied_steps else "tf-tag-lemon"
         st.markdown(
             f"""
             <div class="tf-side-card">
               <div class="tf-side-file">{html.escape(str(st.session_state.get('raw_label') or '当前数据'))}</div>
-              <div class="tf-side-meta">{source_label} · {status}</div>
+              <div class="tf-side-tags">
+                <span class="tf-tag {source_tag_class}">{source_label}</span>
+                <span class="tf-tag {status_tag_class}">{status_label}</span>
+              </div>
               <div class="tf-side-stats">
                 <div class="tf-side-stat"><b>{len(working):,}</b><span>行</span></div>
                 <div class="tf-side-stat"><b>{working.shape[1]}</b><span>字段</span></div>
@@ -956,13 +725,7 @@ def render_overview(df: pd.DataFrame) -> None:
         f"重复行占全部行的 {(duplicate_rows / total_rows * 100) if total_rows else 0:.2f}%。"
     )
 
-    with st.container(border=True):
-        _sub_title("体检结论")
-        for level, message in quality_notes(df, overview):
-            if level == "success":
-                st.success(message, icon=":material/check_circle:")
-            else:
-                st.warning(message, icon=":material/warning:")
+    st.markdown(_quality_card_html(quality_notes(df, overview)), unsafe_allow_html=True)
 
     _section_header("字段概览", "每个字段的类型、完整度、唯一值数量和示例值一目了然。")
     st.dataframe(
@@ -1042,6 +805,26 @@ def render_cleaning(df: pd.DataFrame, version: int) -> None:
     text_fields = text_columns(df)
     numeric_fields = numeric_columns(df)
     columns_all = [str(column) for column in df.columns]
+
+    missing_tag = (
+        f'<span class="tf-tag tf-tag-lemon">缺失 {total_missing:,} 格</span>'
+        if total_missing
+        else '<span class="tf-tag tf-tag-mint">无缺失</span>'
+    )
+    duplicate_tag = (
+        f'<span class="tf-tag tf-tag-pink">重复 {duplicate_count:,} 行</span>'
+        if duplicate_count
+        else '<span class="tf-tag tf-tag-mint">无重复</span>'
+    )
+    st.markdown(
+        '<div class="tf-status-strip tf-tags-row">'
+        + missing_tag
+        + duplicate_tag
+        + f'<span class="tf-tag tf-tag-sky">{len(text_fields)} 个文本字段</span>'
+        + f'<span class="tf-tag tf-tag-lav">{len(numeric_fields)} 个数值字段</span>'
+        + "</div>",
+        unsafe_allow_html=True,
+    )
 
     # 1. 缺失值处理 ---------------------------------------------------------
     with st.expander(
@@ -1828,6 +1611,7 @@ def render_export(df: pd.DataFrame, version: int) -> None:
                 on_click="ignore",
             )
 
+    all_sheets = ["原始数据", "当前数据", "字段概览", "汇总统计", "分组汇总", "分类频次"]
     included = ["原始数据", "当前数据", "字段概览"]
     if summary is not None:
         included.append("汇总统计")
@@ -1835,10 +1619,17 @@ def render_export(df: pd.DataFrame, version: int) -> None:
         included.append("分组汇总")
     if freq_display is not None:
         included.append("分类频次")
+    missing_sheets = [name for name in all_sheets if name not in included]
+    sheet_tags = "".join(f'<span class="tf-tag tf-tag-mint">✓ {html.escape(name)}</span>' for name in included)
+    sheet_tags += "".join(
+        f'<span class="tf-tag tf-tag-neutral">未生成 · {html.escape(name)}</span>' for name in missing_sheets
+    )
     st.markdown(
-        f'<div class="tf-tip">本次「完整分析工作簿」将包含：<b>{html.escape("、".join(included))}</b>。'
+        '<div class="tf-export-note">'
+        "<div><b>本次「完整分析工作簿」包含情况</b>：绿色标签为已包含，灰色标签为尚未生成。</div>"
+        f'<div class="tf-tags-row">{sheet_tags}</div>'
         "分组汇总与分类频次来自「分组统计」页最近一次生成的结果；如果希望包含它们，请先到该页确认字段与指标。"
-        "统计汇总默认包含全部数值字段的核心指标。Excel 工作表自动设置表头样式、冻结首行、筛选与列宽。"
+        "统计汇总默认包含全部数值字段的核心指标；Excel 工作表自动设置表头样式、冻结首行、筛选与列宽。"
         "</div>",
         unsafe_allow_html=True,
     )
