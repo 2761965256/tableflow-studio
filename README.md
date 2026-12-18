@@ -2,9 +2,9 @@
 
 一个用 **Streamlit + pandas + Plotly** 构建的零代码表格数据处理 Web 应用：上传 CSV / Excel，完成数据体检、清洗、汇总统计、分组归类、可视化，并导出可直接交付的 CSV / Excel 工作簿。
 
-[GitHub 仓库](https://github.com/2761965256/tableflow-studio) · [功能特性](#功能特性) · [本地运行](#本地运行) · [部署到 Streamlit Community Cloud](#部署到-streamlit-community-cloud)
+[**在线体验（Streamlit Community Cloud）**](https://tableflow-studio.streamlit.app/) · [GitHub 仓库](https://github.com/2761965256/tableflow-studio) · [功能特性](#功能特性) · [本地运行](#本地运行) · [部署到 Streamlit Community Cloud](#部署到-streamlit-community-cloud)
 
-> 在线体验地址将在 Streamlit Community Cloud 部署完成后补充到此处；在此之前可按下方步骤在本地运行。
+> 在线地址：<https://tableflow-studio.streamlit.app/>。应用已部署成功，直接打开即可使用内置示例数据体验；首次打开或长时间未访问时，Streamlit Community Cloud 可能需要几十秒唤醒应用。
 
 ---
 
@@ -28,6 +28,10 @@
 - **可测试**：核心逻辑全部为纯函数，配有 119 项 pytest 测试（含 Streamlit `AppTest` 界面冒烟测试），可在本地或 CI 中一键复跑。
 
 ## 界面预览
+
+**线上版本（Streamlit Community Cloud）**
+
+![线上版本](docs/screenshots/live_app.png)
 
 以下截图均由真实浏览器在本地运行的应用中截取（1440 × 1150），完整截图集合见 [`docs/screenshots/`](docs/screenshots/)。
 
@@ -159,6 +163,8 @@ git push -u origin main
 
 ### 2. 在 Streamlit Community Cloud 创建应用
 
+> 本项目已完成部署，线上地址：<https://tableflow-studio.streamlit.app/>。下面保留完整流程，方便你复现、迁移或部署自己的修改版本。
+
 1. 打开 <https://share.streamlit.io/>，用 GitHub 账号登录并授权。
 2. 点击 **Create app**（或 **New app**）→ 选择 **Deploy a public app from GitHub**。
 3. 填写部署信息：
@@ -166,8 +172,8 @@ git push -u origin main
    - **Branch**：`main`
    - **Main file path**：`app.py`
    - **App URL**（可选）：例如 `tableflow-studio`，最终地址为 `https://tableflow-studio.streamlit.app`
-4. 展开 **Advanced settings**，建议选择 Python **3.12 或 3.13**（与依赖版本兼容；3.14 本地已验证也可用）。
-5. 点击 **Deploy!**，等待安装依赖并启动。首次部署通常需要 1–3 分钟。
+4. 展开 **Advanced settings**，选择 Python 版本；本项目实测可运行在 Python **3.14.11**（Streamlit Cloud 默认环境，安装了 pandas 3.1.2 / plotly 6.9.0）以及本地 Python 3.14 + pandas 3.0.3 / plotly 6.7.0。选择 3.12 / 3.13 也可，`requirements.txt` 中的版本范围覆盖 Python 3.11–3.14。
+5. 点击 **Deploy!**，等待安装依赖并启动。首次部署通常需要 3–6 分钟，期间页面显示 “Your app is in the oven”。部署完成后，地址为 <https://tableflow-studio.streamlit.app/>。
 6. 部署成功后，把地址分享给使用者即可；后续向 `main` 分支推送代码会自动触发重新部署。
 
 > 启动命令由平台自动识别为 `streamlit run app.py`，无需额外配置 Procfile。应用的所有配置都在 `.streamlit/config.toml` 中，上传文件上限为 50 MB。
