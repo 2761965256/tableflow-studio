@@ -1300,6 +1300,100 @@ def build_preflight(df: pd.DataFrame, file: FileInfo) -> PreflightReport:
     )
 
 
+def section_digest(report: PreflightReport, *, clean_steps: int = 0) -> list[dict[str, str]]:
+    """把 9 项预处理报告压缩成一行速览（标题、状态、一句话摘要）。
+
+    细节仍完整保留在 ``report.sections`` 中；这里只做展示层摘要，不产生新结论。
+    """
+    sections = {section.index: section for section in report.sections}
+    quality = report.quality
+    file = report.file
+    issue_counts = Counter(issue.category for issue in report.issues)
+    severity_counts = Counter(issue.severity for issue in report.issues)
+    sheets = len(file.sheet_names)
+    key_candidate = report.key_candidates[0] if report.key_candidates else None
+
+    if "XLSX" in file.file_type:
+        read_summary = f"{file.file_type} · {file.encoding} · {file.delimiter} · {sheets} 个工作表"
+    else:
+        read_summary = f"{file.file_type} · {file.encoding} · {file.delimiter}"
+
+    field_summary = (
+        f"{len(report.fields)} 个字段 · 数值 {len(report.numeric_fields)} · 分类 {len(report.categorical_fields)}"
+        f" · 日期 {len(report.date_fields)}"
+    )
+    if report.sensitive_fields:
+        field_summary += f" · 疑似敏感 {len(report.sensitive_fields)}"
+    if key_candidate is not None:
+        field_summary += f" · 主键候选「{key_candidate.field}」"
+
+    quality_summary = (
+        f"缺失 {quality.missing_cells} 格（{quality.missing_rate:.2f}%）"
+        f" · 重复 {quality.duplicate_rows} 行 · IQR 异常 {quality.outlier_cells} 格"
+    )
+
+    clean_parts: list[str] = []
+    if quality.duplicate_rows:
+        clean_parts.append(f"去重 {quality.duplicate_rows} 行")
+    if quality.missing_fields:
+        clean_parts.append(f"缺失 {quality.missing_fields} 字段")
+    if quality.outlier_fields:
+        clean_parts.append(f"异常值 {quality.outlier_fields} 字段")
+    if issue_counts.get("文本格式") or issue_counts.get("枚举不一致"):
+        clean_parts.append("文本 / 枚举")
+    clean_summary = ("可确认后处理：" + "、".join(clean_parts)) if clean_parts else "未发现需要处理的明显问题"
+
+    transform_parts = [
+        f"日期 {len(report.date_fields)}",
+        f"文本型数字 {len(report.numeric_text_fields)}",
+        f"数值字段 {len(report.numeric_fields)}",
+    ]
+    transform_summary = " · ".join(transform_parts)
+    if report.unit_missing_fields:
+        transform_summary += " · 单位待确认"
+
+    if key_candidate is not None:
+        validation_summary = f"主键「{key_candidate.field}」唯一率 {key_candidate.unique_ratio:.1f}%"
+    else:
+        validation_summary = "未识别到单字段主键"
+    validation_summary += f" · 逻辑 / 范围问题 {issue_counts.get('逻辑/范围', 0)} 项"
+
+    if sheets > 1:
+        structure_summary = f"{sheets} 个工作表 · 多表关联键待确认"
+    else:
+        structure_summary = "单表 · 支持分组 / 透视 · 多表关联不适用"
+
+    report_summary = (
+        f"{len(report.issues)} 项问题 / 提示：异常 {severity_counts.get('异常', 0)}"
+        f" · 需确认 {severity_counts.get('需确认', 0)}"
+    )
+
+    protection_summary = "原始快照已保留 · 首轮不自动清洗"
+    if clean_steps:
+        protection_summary += f" · 当前工作数据已手动清洗 {clean_steps} 步"
+
+    summaries = {
+        1: read_summary,
+        2: field_summary,
+        3: quality_summary,
+        4: clean_summary,
+        5: transform_summary,
+        6: validation_summary,
+        7: structure_summary,
+        8: report_summary,
+        9: protection_summary,
+    }
+    return [
+        {
+            "index": section.index,
+            "title": section.title,
+            "status": section.status,
+            "summary": summaries.get(section.index, ""),
+        }
+        for section in report.sections
+    ]
+
+
 def issue_frame(issues: list[QualityIssue]) -> pd.DataFrame:
     """把问题清单转成可展示 / 可导出的表格。"""
     columns = ["级别", "问题类别", "字段", "数量", "影响范围", "推荐处理方式", "需用户确认"]

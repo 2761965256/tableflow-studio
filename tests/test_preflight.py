@@ -13,6 +13,7 @@ from tableflow.preflight import (
     fields_frame,
     issue_frame,
     mask_sensitive_frame,
+    section_digest,
     sections_frame,
 )
 from tableflow.samples import load_sample_data
@@ -106,6 +107,26 @@ def test_sales_quality_issues_and_sections():
     assert sections["数据清洗建议"].status == "需确认"
     assert sections["质量报告"].status == "异常"
     assert sections["原始数据保护"].status == "正常"
+
+
+def test_section_digest_condenses_report_without_new_claims():
+    df = load_sample_data("sales")
+    report = build_preflight(df, make_file(df, "sales_orders.csv"))
+    rows = section_digest(report)
+    assert len(rows) == 9
+    assert [row["index"] for row in rows] == list(range(1, 10))
+    assert [row["title"] for row in rows] == [section.title for section in report.sections]
+    assert all(row["status"] in ALLOWED_STATUSES for row in rows)
+    assert all(0 < len(row["summary"]) <= 120 for row in rows)
+    by_index = {row["index"]: row for row in rows}
+    assert "64" not in by_index[3]["summary"] or "11" in by_index[3]["summary"]
+    assert "缺失 11 格" in by_index[3]["summary"]
+    assert "重复 2 行" in by_index[3]["summary"]
+    assert "订单编号" in by_index[2]["summary"]
+    assert "单表" in by_index[7]["summary"]
+    assert "已手动清洗 0 步" not in by_index[9]["summary"]
+    rows_with_steps = section_digest(report, clean_steps=2)
+    assert "已手动清洗 2 步" in rows_with_steps[8]["summary"]
 
 
 def test_hr_privacy_masking_and_logic_issue():

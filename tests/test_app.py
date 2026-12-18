@@ -103,6 +103,11 @@ class TestWelcomeAndLoading:
         ):
             assert required in text, required
         assert any("前 3 行样例" in str(caption.value) for caption in at.caption)
+        # 顶部大横幅已删除；新的预处理报告以“四个数字 + 九项速览”为主，明细收在折叠区
+        assert "tf-hero" not in text
+        assert "先看 4 个关键数字" in text
+        assert "查看完整 9 项预处理报告（全部明细）" in [expander.label for expander in at.expander]
+        assert "查看完整问题清单" in " ".join(expander.label for expander in at.expander)
         needs = at.session_state["briefing"].needs
         assert 3 <= len(needs) <= 8
         assert len([button for button in at.button if (button.key or "").startswith("need_btn_")]) == len(needs)

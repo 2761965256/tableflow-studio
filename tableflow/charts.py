@@ -13,23 +13,24 @@ import plotly.express as px
 import plotly.graph_objects as go
 from pandas.api import types as ptypes
 
-# 柠檬黄为主色，搭配雾蓝、薄荷、蜜桃、淡紫等清爽辅助色
+# 02 紫色为主色，搭配 01 的薄荷、雾蓝与蜜桃、淡紫等清爽辅助色
 PALETTE = [
-    "#E7B52C",
-    "#5B8DEF",
-    "#5BB9A6",
+    "#6C5CE7",
+    "#3FBFA7",
+    "#5F9BFF",
     "#F29C6B",
     "#9B8AFB",
     "#F277A8",
-    "#36B5A6",
-    "#F28B30",
+    "#38BDF8",
+    "#F6B85A",
     "#8AA1BA",
-    "#F6D67A",
+    "#C4B5FD",
 ]
-LEMON = "#F2C14E"
+PRIMARY = "#6C5CE7"
 AMBER = "#F59E0B"
-# 兼容旧命名：分组柱状图的主色已从靛蓝改为柠檬黄
-INDIGO = LEMON
+# 兼容旧代码中的命名：主色现在统一为紫色。
+LEMON = PRIMARY
+INDIGO = PRIMARY
 FONT_FAMILY = "Inter, 'Microsoft YaHei', 'PingFang SC', 'Segoe UI', sans-serif"
 MAX_SCATTER_POINTS = 3000
 MAX_LINE_POINTS = 3000
@@ -388,7 +389,7 @@ def scatter_figure(
         color=color if color is not None else None,
         opacity=0.72,
         color_discrete_sequence=PALETTE,
-        color_continuous_scale=["#FFF4CF", "#F5C84B", "#B8860B"],
+        color_continuous_scale=["#F1EEFF", "#A99BF8", "#5B45E0"],
         labels={x: x, y: y, color: color or ""} if color is not None else {x: x, y: y},
     )
     fig.update_traces(marker=dict(size=8, line=dict(width=0)))

@@ -64,6 +64,7 @@ from tableflow.preflight import (
     fields_frame,
     issue_frame,
     mask_sensitive_frame,
+    section_digest,
     sections_frame,
 )
 from tableflow.samples import SAMPLE_DATASETS, SAMPLE_DIR, load_sample_data
@@ -789,34 +790,13 @@ def _safe_stem(filename: str) -> str:
     return re.sub(r'[\\/:*?"<>|]+', "_", stem).strip() or "tableflow"
 
 
-def _render_hero() -> None:
-    st.markdown(
-        """
-        <div class="tf-hero">
-          <div class="tf-hero-main">
-            <div class="tf-kicker">Streamlit · Pandas · Plotly</div>
-            <h1>表析 <span>TableFlow</span></h1>
-            <p>上传表格后先看首轮识别与质量报告，再从 3-8 个可执行需求中选择并确认清洗策略；统计、分组、图表与导出都在可回退的流程中完成。</p>
-          </div>
-          <div class="tf-hero-side">
-            <span class="tf-tag tf-tag-lemon">零代码</span>
-            <span class="tf-tag tf-tag-mint">首轮报告</span>
-            <span class="tf-tag tf-tag-sky">场景匹配</span>
-            <span class="tf-tag tf-tag-lav">先确认后清洗</span>
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
 def _render_welcome() -> None:
     _section_header("从表格到结论，只需要四步", "不需要写代码，也不用安装 Excel 插件；在浏览器里完成一次完整的数据处理流程。")
     st.markdown(
         """
         <div class="tf-steps">
           <div class="tf-step">
-            <div class="tf-step-no step-lemon">01</div>
+            <div class="tf-step-no step-purple">01</div>
             <h4>导入数据</h4>
             <p>在左侧上传 CSV、TSV、TXT 或 XLSX 文件，也可以直接载入内置销售 / 员工绩效示例。</p>
           </div>
@@ -875,7 +855,7 @@ def _render_welcome() -> None:
         st.markdown(
             """
             <div class="tf-capability-row">
-              <span class="tf-capability tf-cap-lemon">首轮预处理报告</span>
+              <span class="tf-capability tf-cap-purple">首轮预处理报告</span>
               <span class="tf-capability tf-cap-mint">31 个应用场景匹配</span>
               <span class="tf-capability tf-cap-sky">按钮式候选需求</span>
               <span class="tf-capability tf-cap-peach">先确认后清洗</span>
@@ -1087,11 +1067,17 @@ def _render_file_summary(briefing: Briefing) -> None:
         "文件、工作表、行列数、字段列表、脱敏样例与主键候选都在这里；这一阶段只读取，不修改任何数据。",
     )
     real_issue_count = len(report.issues)
+    if report.quality.overall_status == "异常":
+        quality_tag_class = "tf-tag-pink"
+    elif report.quality.overall_status == "需确认":
+        quality_tag_class = "tf-tag-lemon"
+    else:
+        quality_tag_class = "tf-tag-mint"
     tags = [
         ('tf-tag-sky', '内置示例' if file.source_kind == 'sample' else '上传文件'),
         ('tf-tag-lav', file.file_type),
         ('tf-tag-mint', f'{file.rows:,} 行 × {file.columns} 列'),
-        ('tf-tag-lemon' if report.quality.overall_status != '正常' else 'tf-tag-mint', f'质量问题 {real_issue_count} 项'),
+        (quality_tag_class, f'质量问题 {real_issue_count} 项'),
     ]
     if report.sensitive_fields:
         tags.append(('tf-tag-pink', f'疑似敏感字段 {len(report.sensitive_fields)} 个'))
@@ -1157,48 +1143,123 @@ def _render_file_summary(briefing: Briefing) -> None:
                 st.caption("未检测到需要脱敏的字段。")
 
 
+def _render_preflight_tiles(report: Any) -> None:
+    """四个高价值指标：缺失、重复、异常、主键候选。"""
+    quality = report.quality
+    key_candidate = report.key_candidates[0] if report.key_candidates else None
+    tiles = [
+        {
+            "label": "缺失单元格",
+            "value": f"{quality.missing_cells:,}",
+            "unit": "格",
+            "sub": f"{quality.missing_fields} 个字段 · {quality.missing_rate:.2f}%",
+            "tone": "amber" if quality.missing_cells else "mint",
+            "tag": "需确认" if quality.missing_cells else "正常",
+            "tag_class": "tf-tag-lemon" if quality.missing_cells else "tf-tag-mint",
+        },
+        {
+            "label": "完全重复",
+            "value": f"{quality.duplicate_rows:,}",
+            "unit": "行",
+            "sub": f"重复率 {quality.duplicate_rate:.2f}%",
+            "tone": "pink" if quality.duplicate_rows else "mint",
+            "tag": "异常" if quality.duplicate_rows else "正常",
+            "tag_class": "tf-tag-pink" if quality.duplicate_rows else "tf-tag-mint",
+        },
+        {
+            "label": "IQR 异常",
+            "value": f"{quality.outlier_cells:,}",
+            "unit": "格",
+            "sub": f"涉及 {quality.outlier_fields} 个数值字段",
+            "tone": "amber" if quality.outlier_cells else "mint",
+            "tag": "需确认" if quality.outlier_cells else "正常",
+            "tag_class": "tf-tag-lemon" if quality.outlier_cells else "tf-tag-mint",
+        },
+        {
+            "label": "主键候选",
+            "value": html.escape(key_candidate.field) if key_candidate else "未识别",
+            "unit": "",
+            "sub": (
+                f"唯一率 {key_candidate.unique_ratio:.1f}% · 需确认"
+                if key_candidate
+                else "需确认业务主键或多字段组合"
+            ),
+            "tone": "purple" if key_candidate else "sky",
+            "tag": "候选" if key_candidate else "未识别",
+            "tag_class": "tf-tag-lav" if key_candidate else "tf-tag-sky",
+        },
+    ]
+    cards = []
+    for tile in tiles:
+        unit_html = f'<small>{html.escape(tile["unit"])}</small>' if tile["unit"] else ""
+        value_class = "tf-stat-value tf-stat-text" if tile["label"] == "主键候选" else "tf-stat-value"
+        cards.append(
+            f'<div class="tf-stat-tile tf-tile-{tile["tone"]}">'
+            f'<div class="tf-stat-head"><span>{tile["label"]}</span>'
+            f'<span class="tf-tag {tile["tag_class"]}">{tile["tag"]}</span></div>'
+            f'<div class="{value_class}">{tile["value"]} {unit_html}</div>'
+            f'<div class="tf-stat-sub">{html.escape(tile["sub"])}</div>'
+            "</div>"
+        )
+    st.markdown(f'<div class="tf-stat-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+
 def _render_preprocess_report(briefing: Briefing) -> None:
     report = briefing.report
-    quality = report.quality
     _section_header(
         "2 · 数据预处理报告",
-        "按读取识别 → 字段识别 → 质量检查 → 清洗建议 → 转换建议 → 数据校验 → 结构处理 → 质量报告 → 原始数据保护九项完整输出。",
+        "先看 4 个关键数字，再读九项速览；完整九项明细、问题清单与字段识别表已收起，需要时展开即可。",
     )
-    tags = [
-        ('tf-tag-lemon' if quality.missing_cells else 'tf-tag-mint', f'缺失率 {quality.missing_rate:.2f}%'),
-        ('tf-tag-pink' if quality.duplicate_rows else 'tf-tag-mint', f'重复率 {quality.duplicate_rate:.2f}%'),
-        ('tf-tag-lemon' if quality.outlier_cells else 'tf-tag-mint', f'IQR 异常 {quality.outlier_cells} 个'),
-        ('tf-tag-lemon' if report.issues else 'tf-tag-mint', f'问题 / 提示 {len(report.issues)} 项'),
-    ]
-    if report.sensitive_fields:
-        tags.append(('tf-tag-pink', f'敏感字段 {len(report.sensitive_fields)} 个'))
-    tag_html = "".join(f'<span class="tf-tag {cls}">{html.escape(text)}</span>' for cls, text in tags)
-    st.markdown(f'<div class="tf-file-strip">{tag_html}</div>', unsafe_allow_html=True)
-    st.caption("状态标签：薄荷绿 = 正常，柠檬黄 = 需确认，粉红 = 异常；每项结论均来自当前表格的实际检查。")
+    st.caption("状态标签：薄荷绿 = 正常，琥珀色 = 需确认，粉红色 = 异常。所有结论均来自当前表格的实际检查。")
 
-    sections = report.sections
-    cols = st.columns(2)
-    for index, section in enumerate(sections):
-        with cols[index % 2]:
-            _render_report_card(section)
+    _render_preflight_tiles(report)
 
+    digest = section_digest(report, clean_steps=len(st.session_state.get("clean_log") or []))
+    rows = []
+    for item in digest:
+        status_class = _status_tag_class(item["status"])
+        rows.append(
+            '<div class="tf-prep-row">'
+            f'<span class="tf-report-no">{int(item["index"]):02d}</span>'
+            '<div class="tf-prep-main">'
+            f'<span class="tf-prep-title">{html.escape(item["title"])}</span>'
+            f'<span class="tf-prep-summary">{html.escape(item["summary"])}</span>'
+            "</div>"
+            f'<span class="tf-tag {status_class}">{html.escape(item["status"])}</span>'
+            "</div>"
+        )
     st.markdown(
-        '<div class="tf-issue-table-title">问题清单 · 字段 / 问题数量 / 影响范围 / 推荐处理方式 / 需用户确认</div>',
+        '<div class="tf-prep-card"><div class="tf-prep-list">' + "".join(rows) + "</div></div>",
         unsafe_allow_html=True,
     )
-    issues = issue_frame(report.issues)
-    if issues.empty:
-        st.success("未发现缺失、重复、异常值、格式 / 枚举 / 逻辑冲突或隐私提示。")
-    else:
-        st.dataframe(
-            issues,
-            width="stretch",
-            hide_index=True,
-            height=min(620, 44 + 35 * len(issues)),
+    if report.sensitive_fields:
+        st.markdown(
+            '<div class="tf-privacy-inline"><b>隐私提示：</b>检测到疑似敏感字段 '
+            + "、".join(f"「{html.escape(name)}」" for name in report.sensitive_fields)
+            + "；样例与预览已脱敏，分享前请再次确认。</div>",
+            unsafe_allow_html=True,
         )
-        st.caption("“需用户确认”为“是”的项目，未确认前不会自动执行任何处理；隐私提示只给建议，不做自动脱敏覆盖。")
 
-    with st.expander(f"字段识别表 · 全部 {len(report.fields)} 个字段（点击展开）", expanded=False):
+    with st.expander("查看完整 9 项预处理报告（全部明细）", expanded=False):
+        cols = st.columns(2)
+        for index, section in enumerate(report.sections):
+            with cols[index % 2]:
+                _render_report_card(section)
+
+    issues = issue_frame(report.issues)
+    with st.expander(f"查看完整问题清单（{len(report.issues)} 项，含需用户确认标记）", expanded=False):
+        if issues.empty:
+            st.success("未发现缺失、重复、异常值、格式 / 枚举 / 逻辑冲突或隐私提示。")
+        else:
+            st.dataframe(
+                issues,
+                width="stretch",
+                hide_index=True,
+                height=min(620, 44 + 35 * len(issues)),
+            )
+            st.caption("“需用户确认”为“是”的项目，未确认前不会自动执行任何处理；隐私提示只给建议，不做自动脱敏覆盖。")
+
+    with st.expander(f"查看字段识别表（全部 {len(report.fields)} 个字段）", expanded=False):
         st.dataframe(
             fields_frame(report.fields),
             width="stretch",
@@ -1223,7 +1284,7 @@ def _render_scene_matching(briefing: Briefing) -> None:
             if match.generic:
                 tag_class, tag_text = "tf-tag-sky", "结构推荐"
             else:
-                tag_class, tag_text = "tf-tag-lemon", "业务匹配"
+                tag_class, tag_text = "tf-tag-lav", "业务匹配"
             rank_text = "最匹配" if index == 0 else ("次匹配" if index == 1 else "补充匹配")
             basis = html.escape(match.reason)
             if match.matched_keywords:
@@ -1569,11 +1630,11 @@ def render_briefing() -> None:
     )
     st.markdown(
         f'<div class="tf-file-strip">'
-        f'<span class="tf-tag tf-tag-lemon">① 文件识别</span>'
-        f'<span class="tf-tag tf-tag-mint">② 预处理报告</span>'
-        f'<span class="tf-tag tf-tag-sky">③ 场景匹配</span>'
-        f'<span class="tf-tag tf-tag-lav">④ 可选需求</span>'
-        f'<span class="tf-tag tf-tag-peach">⑤ 请选择</span>'
+        f'<span class="tf-tag tf-tag-mint">① 文件识别</span>'
+        f'<span class="tf-tag tf-tag-sky">② 预处理报告</span>'
+        f'<span class="tf-tag tf-tag-lav">③ 场景匹配</span>'
+        f'<span class="tf-tag tf-tag-lemon">④ 可选需求</span>'
+        f'<span class="tf-tag tf-tag-purple">⑤ 请选择</span>'
         '</div>',
         unsafe_allow_html=True,
     )
@@ -2649,7 +2710,6 @@ _init_state()
 with st.sidebar:
     _render_sidebar()
 
-_render_hero()
 _show_flash()
 
 working_df: pd.DataFrame | None = st.session_state.get("working")

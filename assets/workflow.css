@@ -108,8 +108,8 @@ pre code {
   width: 1.65rem;
   height: 1.65rem;
   border-radius: 8px;
-  background: var(--tf-lemon-soft);
-  color: var(--tf-lemon-ink);
+  background: var(--tf-purple-soft);
+  color: var(--tf-purple-ink);
   font-size: 0.83rem;
   font-weight: 700;
 }
@@ -226,9 +226,9 @@ pre code {
 .tf-guide-panel {
   margin-top: 0.75rem;
   padding: 1rem 1.05rem;
-  border: 1px solid #edd794;
+  border: 1px solid #dbd4f8;
   border-radius: 14px;
-  background: linear-gradient(180deg, #fffdf7 0%, #fffaf0 100%);
+  background: linear-gradient(180deg, #fdfcff 0%, #f7f4ff 100%);
 }
 
 .tf-guide-heading {
@@ -256,12 +256,12 @@ pre code {
 }
 
 .tf-guide-row b {
-  color: #5b4300;
+  color: var(--tf-purple-ink);
   font-weight: 650;
 }
 
 .tf-guide-note {
-  border-left: 3px solid var(--tf-lemon);
+  border-left: 3px solid var(--tf-purple);
   padding: 0.15rem 0 0.15rem 0.7rem;
   color: #526277;
   font-size: 0.82rem;
@@ -313,9 +313,9 @@ pre code {
 
 .tf-pending-card {
   padding: 1.05rem 1.1rem;
-  border: 1px solid #edd794;
+  border: 1px solid #dbd4f8;
   border-radius: 14px;
-  background: linear-gradient(180deg, #fffdf7 0%, #fffaf0 100%);
+  background: linear-gradient(180deg, #fdfcff 0%, #f7f4ff 100%);
 }
 
 .tf-pending-title {
@@ -360,10 +360,130 @@ pre code {
 
 .tf-question-list li + li { margin-top: 0.35rem; }
 
-.tf-question-list b { color: #5b4300; }
+.tf-question-list b { color: var(--tf-purple-ink); }
 
 .tf-guide-toggle-row {
   margin-top: 0.35rem;
+}
+
+/* --------------------------------------------------------------------------
+   预处理报告速览：四个关键数字 + 九行速览
+   -------------------------------------------------------------------------- */
+.tf-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+  margin: 0.35rem 0 0.7rem;
+}
+
+.tf-stat-tile {
+  min-width: 0;
+  padding: 0.78rem 0.88rem 0.72rem;
+  border: 1px solid var(--tf-line);
+  border-top: 3px solid var(--tf-line);
+  border-radius: 12px;
+  background: var(--tf-surface);
+  box-shadow: 0 12px 24px -30px rgba(15, 23, 42, 0.38);
+}
+
+.tf-stat-tile.tf-tile-mint { border-top-color: var(--tf-mint); }
+.tf-stat-tile.tf-tile-amber { border-top-color: var(--tf-lemon); }
+.tf-stat-tile.tf-tile-pink { border-top-color: #f08a8f; }
+.tf-stat-tile.tf-tile-purple { border-top-color: var(--tf-purple); }
+.tf-stat-tile.tf-tile-sky { border-top-color: var(--tf-sky); }
+
+.tf-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  color: var(--tf-muted);
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.tf-stat-head .tf-tag {
+  padding: 0.12rem 0.42rem;
+  font-size: 0.64rem;
+}
+
+.tf-stat-value {
+  margin-top: 0.28rem;
+  color: var(--tf-ink);
+  font-size: 1.38rem;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.tf-stat-value small {
+  margin-left: 0.12rem;
+  color: var(--tf-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.tf-stat-text { font-size: 1rem; line-height: 1.4; }
+
+.tf-stat-sub {
+  margin-top: 0.2rem;
+  color: var(--tf-muted);
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.tf-prep-card {
+  margin: 0.15rem 0 0.65rem;
+  padding: 0.25rem 0.85rem;
+  border: 1px solid var(--tf-line);
+  border-radius: 14px;
+  background: var(--tf-surface);
+  box-shadow: 0 14px 28px -32px rgba(15, 23, 42, 0.4);
+}
+
+.tf-prep-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.5rem 0;
+  border-top: 1px dashed #e8eff4;
+}
+
+.tf-prep-row:first-child { border-top: 0; }
+
+.tf-prep-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.08rem;
+  min-width: 0;
+}
+
+.tf-prep-title {
+  color: #2b3a4e;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.tf-prep-summary {
+  color: #5f6f82;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.tf-prep-row .tf-tag {
+  padding: 0.18rem 0.5rem;
+  font-size: 0.68rem;
+}
+
+@media (max-width: 1000px) {
+  .tf-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tf-guide-row { grid-template-columns: 1fr; gap: 0.08rem; }
+}
+
+@media (max-width: 560px) {
+  .tf-stat-grid { grid-template-columns: 1fr; }
+  .tf-prep-row { align-items: flex-start; }
 }
 
 @media (max-width: 1000px) {
