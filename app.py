@@ -53,9 +53,30 @@ from tableflow.file_io import (
     TableParseError,
     dataframe_to_csv_bytes,
     dataframes_to_excel_bytes,
+    decode_text,
+    detect_delimiter,
+    detect_text_encoding,
     parse_table_bytes,
 )
-from tableflow.samples import SAMPLE_DATASETS, load_sample_data
+from tableflow.library import SCENE_CATEGORIES
+from tableflow.preflight import (
+    FileInfo,
+    fields_frame,
+    issue_frame,
+    mask_sensitive_frame,
+    sections_frame,
+)
+from tableflow.samples import SAMPLE_DATASETS, SAMPLE_DIR, load_sample_data
+from tableflow.workflow import (
+    DEFAULT_STRATEGY,
+    STRATEGY_OPTIONS,
+    Briefing,
+    GuidedResult,
+    NeedOption,
+    build_briefing,
+    execute_need,
+    select_need_for_goal,
+)
 
 # ---------------------------------------------------------------------------
 # 页面配置与常量
@@ -68,13 +89,14 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+TAB_BRIEF = "首轮分析"
 TAB_OVERVIEW = "数据总览"
 TAB_CLEAN = "数据清洗"
 TAB_SUMMARY = "统计汇总"
 TAB_GROUP = "分组统计"
 TAB_VISUAL = "可视化"
 TAB_EXPORT = "导出结果"
-TAB_LABELS = [TAB_OVERVIEW, TAB_CLEAN, TAB_SUMMARY, TAB_GROUP, TAB_VISUAL, TAB_EXPORT]
+TAB_LABELS = [TAB_BRIEF, TAB_OVERVIEW, TAB_CLEAN, TAB_SUMMARY, TAB_GROUP, TAB_VISUAL, TAB_EXPORT]
 
 MAX_UNDO = 8
 PREVIEW_ROWS = 500
@@ -109,7 +131,14 @@ OPERATOR_LABELS_UI = {"加法 (+)": "add", "减法 (-)": "sub", "乘法 (×)": "
 # ---------------------------------------------------------------------------
 
 APP_CSS_PATH = Path(__file__).resolve().parent / "assets" / "styles.css"
-st.markdown(f"<style>{APP_CSS_PATH.read_text(encoding='utf-8')}</style>", unsafe_allow_html=True)
+WORKFLOW_CSS_PATH = Path(__file__).resolve().parent / "assets" / "workflow.css"
+st.markdown(
+    "<style>"
+    + APP_CSS_PATH.read_text(encoding="utf-8")
+    + WORKFLOW_CSS_PATH.read_text(encoding="utf-8")
+    + "</style>",
+    unsafe_allow_html=True,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -137,6 +166,17 @@ def _init_state() -> None:
         "group_result": None,
         "freq_result": None,
         "group_last_columns": [],
+        "file_meta": None,
+        "upload_sheets": {},
+        "upload_meta": None,
+        "dataset_id": 0,
+        "briefing": None,
+        "briefing_dataset_id": None,
+        "selected_need_id": None,
+        "need_stage": None,
+        "guided_result": None,
+        "pending_clean": None,
+        "clean_log": [],
     }
     for key, value in defaults.items():
         if key not in st.session_state:
@@ -163,11 +203,120 @@ def _excel_export(sheets: dict[str, pd.DataFrame]) -> bytes:
     return dataframes_to_excel_bytes(sheets)
 
 
+@st.cache_data(show_spinner=False, max_entries=8)
+def _file_format_info(data: bytes, filename: str) -> tuple[str, str, str]:
+    """返回 (文件类型, 编码, 分隔符) 的展示文案；只用于读取识别报告。"""
+    suffix = Path(filename or "").suffix.lower()
+    type_labels = {".xlsx": "XLSX 工作簿", ".csv": "CSV 文本", ".tsv": "TSV 文本", ".txt": "TXT 文本"}
+    file_type = type_labels.get(suffix, "表格文件")
+    if suffix == ".xlsx":
+        return file_type, "不适用（XLSX 二进制）", "不适用（XLSX）"
+    encoding_labels = {
+        "utf-8-sig": "UTF-8（带 BOM）",
+        "utf-8": "UTF-8",
+        "gb18030": "GB18030",
+        "big5": "Big5",
+        "latin-1": "Latin-1（回退，中文可能乱码，需确认）",
+        "utf-16": "UTF-16",
+    }
+    delimiter_labels = {",": "逗号 (,)", ";": "分号 (;)", "\t": "制表符 (Tab)", "|": "竖线 (|)"}
+    try:
+        encoding = detect_text_encoding(data)
+        separator = detect_delimiter(decode_text(data), suffix)
+    except Exception:
+        return file_type, "未识别", "未识别"
+    return (
+        file_type,
+        encoding_labels.get(encoding, encoding),
+        delimiter_labels.get(separator, repr(separator)),
+    )
+
+
+def _build_file_meta(
+    *,
+    filename: str,
+    source_kind: str,
+    sheets: dict[str, pd.DataFrame],
+    active_sheet: str,
+    file_type: str,
+    encoding: str,
+    delimiter: str,
+) -> dict[str, Any]:
+    return {
+        "filename": filename,
+        "source_kind": source_kind,
+        "file_type": file_type,
+        "encoding": encoding,
+        "delimiter": delimiter,
+        "sheet_names": list(sheets),
+        "active_sheet": active_sheet,
+        "header_row": 1,
+        "sheet_details": {
+            name: {"rows": len(frame), "columns": frame.shape[1]} for name, frame in sheets.items()
+        },
+    }
+
+
+def _current_file_info() -> FileInfo:
+    meta = st.session_state.get("file_meta") or {}
+    sheets: dict[str, pd.DataFrame] = st.session_state.get("sheets") or {}
+    raw: pd.DataFrame | None = st.session_state.get("raw")
+    active = st.session_state.get("active_sheet") or meta.get("active_sheet")
+    if not active:
+        active = next(iter(meta.get("sheet_names") or sheets), "数据")
+    rows = len(raw) if raw is not None else 0
+    details = dict(meta.get("sheet_details") or {})
+    if raw is not None:
+        details.setdefault(active, {"rows": rows, "columns": raw.shape[1]})
+    if active in details:
+        rows = int(details[active].get("rows", rows))
+        columns = int(details[active].get("columns", raw.shape[1] if raw is not None else 0))
+    elif raw is not None:
+        columns = raw.shape[1]
+    else:
+        columns = 0
+    source_kind = meta.get("source_kind") or st.session_state.get("source_kind") or "upload"
+    return FileInfo(
+        filename=str(meta.get("filename") or st.session_state.get("filename") or "当前数据"),
+        file_type=str(meta.get("file_type") or "表格文件"),
+        encoding=str(meta.get("encoding") or "未识别"),
+        delimiter=str(meta.get("delimiter") or "未识别"),
+        sheet_names=list(meta.get("sheet_names") or list(sheets) or ([active] if active else ["数据"])),
+        active_sheet=str(active or "数据"),
+        rows=rows,
+        columns=columns,
+        source_kind=str(source_kind),
+        header_row=int(meta.get("header_row") or 1),
+        sheet_details=details,
+    )
+
+
+def _ensure_briefing() -> Briefing | None:
+    raw: pd.DataFrame | None = st.session_state.get("raw")
+    if raw is None:
+        return None
+    briefing = st.session_state.get("briefing")
+    if briefing is None or st.session_state.get("briefing_dataset_id") != st.session_state.get("dataset_id"):
+        briefing = build_briefing(raw, _current_file_info())
+        st.session_state.briefing = briefing
+        st.session_state.briefing_dataset_id = st.session_state.get("dataset_id")
+    return briefing
+
+
+def _clean_log_frame() -> pd.DataFrame:
+    rows = st.session_state.get("clean_log") or []
+    columns = ["步骤", "操作说明", "行数变化", "列数变化"]
+    return pd.DataFrame(rows, columns=columns) if rows else pd.DataFrame(columns=columns)
+
+
 def _clear_results() -> None:
     st.session_state.summary_result = None
     st.session_state.group_result = None
     st.session_state.freq_result = None
     st.session_state.group_last_columns = []
+    st.session_state.selected_need_id = None
+    st.session_state.need_stage = None
+    st.session_state.guided_result = None
 
 
 def _set_dataset(
@@ -178,6 +327,7 @@ def _set_dataset(
     filename: str,
     sheets: dict[str, pd.DataFrame] | None = None,
     active_sheet: str | None = None,
+    file_meta: dict[str, Any] | None = None,
 ) -> None:
     raw = df.copy(deep=True)
     st.session_state.raw = raw
@@ -188,10 +338,16 @@ def _set_dataset(
     st.session_state.sheets = sheets or {}
     st.session_state.sheet_names = list((sheets or {}).keys())
     st.session_state.active_sheet = active_sheet
+    st.session_state.file_meta = file_meta
     st.session_state.undo = []
+    st.session_state.pending_clean = None
+    st.session_state.clean_log = []
+    st.session_state.briefing = None
+    st.session_state.briefing_dataset_id = None
+    st.session_state.dataset_id = int(st.session_state.get("dataset_id", 0)) + 1
     st.session_state.version = int(st.session_state.get("version", 0)) + 1
     _clear_results()
-    st.session_state["main_tabs"] = TAB_OVERVIEW
+    st.session_state["main_tabs"] = TAB_BRIEF
 
 
 def _clear_dataset() -> None:
@@ -200,7 +356,16 @@ def _clear_dataset() -> None:
     st.session_state.raw_label = ""
     st.session_state.source_kind = None
     st.session_state.filename = ""
+    st.session_state.file_meta = None
+    st.session_state.active_sheet = None
+    st.session_state.sheets = {}
+    st.session_state.sheet_names = []
     st.session_state.undo = []
+    st.session_state.pending_clean = None
+    st.session_state.clean_log = []
+    st.session_state.briefing = None
+    st.session_state.briefing_dataset_id = None
+    st.session_state.dataset_id = int(st.session_state.get("dataset_id", 0)) + 1
     st.session_state.version = int(st.session_state.get("version", 0)) + 1
     _clear_results()
 
@@ -209,21 +374,34 @@ def _load_sample_cb(sample_key: str) -> None:
     meta = SAMPLE_DATASETS[sample_key]
     try:
         df = _load_sample_cached(sample_key)
+        sample_path = SAMPLE_DIR / meta["filename"]
+        file_type, encoding, delimiter = _file_format_info(sample_path.read_bytes(), sample_path.name)
     except Exception as exc:  # 打包资源缺失等异常要在界面上给出提示
         st.session_state.flash = ("error", f"示例数据加载失败：{exc}")
         return
+    file_meta = _build_file_meta(
+        filename=meta["filename"],
+        source_kind="sample",
+        sheets={"数据": df},
+        active_sheet="数据",
+        file_type=file_type,
+        encoding=encoding,
+        delimiter=delimiter,
+    )
     _set_dataset(
         df,
         raw_label=meta["title"],
         source_kind="sample",
         filename=meta["filename"],
+        file_meta=file_meta,
     )
-    st.session_state.flash = ("success", f"已载入「{meta['title']}」：{len(df):,} 行 × {df.shape[1]} 列。")
+    st.session_state.flash = ("success", f"已载入「{meta['title']}」：{len(df):,} 行 × {df.shape[1]} 列。下一步：查看首轮分析报告与候选需求。")
 
 
 def _use_upload_cb() -> None:
-    sheets: dict[str, pd.DataFrame] = st.session_state.get("sheets") or {}
+    sheets: dict[str, pd.DataFrame] = st.session_state.get("upload_sheets") or {}
     upload_name = st.session_state.get("upload_name")
+    upload_meta = st.session_state.get("upload_meta")
     if not sheets or not upload_name:
         return
     active = st.session_state.get("active_sheet")
@@ -236,13 +414,14 @@ def _use_upload_cb() -> None:
         filename=upload_name,
         sheets=sheets,
         active_sheet=sheet,
+        file_meta=upload_meta,
     )
     st.session_state.flash = ("info", f"已切换回上传文件「{upload_name}」（工作表：{sheet}）。")
 
 
 def _switch_sheet_cb() -> None:
     sheet = st.session_state.get("sheet_choice")
-    sheets: dict[str, pd.DataFrame] = st.session_state.get("sheets") or {}
+    sheets: dict[str, pd.DataFrame] = st.session_state.get("upload_sheets") or {}
     upload_name = st.session_state.get("upload_name")
     if not sheet or sheet not in sheets or not upload_name:
         return
@@ -253,8 +432,9 @@ def _switch_sheet_cb() -> None:
         filename=upload_name,
         sheets=sheets,
         active_sheet=sheet,
+        file_meta=st.session_state.get("upload_meta"),
     )
-    st.session_state.flash = ("info", f"已切换到工作表「{sheet}」。")
+    st.session_state.flash = ("info", f"已切换到工作表「{sheet}」。首轮报告已按新工作表重新生成。")
 
 
 def _reset_cb() -> None:
@@ -263,6 +443,8 @@ def _reset_cb() -> None:
         return
     st.session_state.working = raw.copy(deep=True)
     st.session_state.undo = []
+    st.session_state.clean_log = []
+    st.session_state.pending_clean = None
     st.session_state.version = int(st.session_state.get("version", 0)) + 1
     _clear_results()
     st.session_state.flash = ("info", "已恢复到原始数据，所有清洗步骤已清空。")
@@ -275,6 +457,11 @@ def _undo_cb() -> None:
     previous = undo.pop()
     st.session_state.undo = undo
     st.session_state.working = previous
+    log = list(st.session_state.get("clean_log") or [])
+    if log:
+        log.pop()
+    st.session_state.clean_log = log
+    st.session_state.pending_clean = None
     st.session_state.version = int(st.session_state.get("version", 0)) + 1
     _clear_results()
     st.session_state.flash = ("info", "已撤销上一步清洗操作。")
@@ -304,6 +491,18 @@ def _handle_upload(uploaded: Any) -> None:
     st.session_state.upload_name = uploaded.name
     st.session_state.sheet_choice = first_sheet
     label = f"{uploaded.name} · {first_sheet}" if len(sheets) > 1 else uploaded.name
+    file_type, encoding, delimiter = _file_format_info(data, uploaded.name)
+    upload_meta = _build_file_meta(
+        filename=uploaded.name,
+        source_kind="upload",
+        sheets=sheets,
+        active_sheet=first_sheet,
+        file_type=file_type,
+        encoding=encoding,
+        delimiter=delimiter,
+    )
+    st.session_state.upload_sheets = sheets
+    st.session_state.upload_meta = upload_meta
     _set_dataset(
         sheets[first_sheet],
         raw_label=label,
@@ -311,38 +510,124 @@ def _handle_upload(uploaded: Any) -> None:
         filename=uploaded.name,
         sheets=sheets,
         active_sheet=first_sheet,
+        file_meta=upload_meta,
     )
     st.session_state.flash = (
         "success",
-        f"已读取「{uploaded.name}」：{len(sheets[first_sheet]):,} 行 × {sheets[first_sheet].shape[1]} 列。",
+        f"已读取「{uploaded.name}」：{len(sheets[first_sheet]):,} 行 × {sheets[first_sheet].shape[1]} 列。下一步：查看首轮分析报告与候选需求。",
     )
     st.rerun()
 
 
-def _commit_outcome(outcome: CleanResult) -> None:
+def _commit_outcome(outcome: CleanResult, title: str = "清洗方案") -> None:
     """把一次清洗结果提交到工作数据；未变化时只提示。"""
     if not outcome.changed:
-        st.info(outcome.message)
+        st.session_state.flash = ("info", outcome.message)
+        st.rerun()
         return
+    before = st.session_state.working
     undo = st.session_state.undo
-    undo.append(st.session_state.working)
+    undo.append(before)
     if len(undo) > MAX_UNDO:
         undo.pop(0)
     st.session_state.undo = undo
-    st.session_state.working = outcome.df.reset_index(drop=True)
+    after = outcome.df.reset_index(drop=True)
+    st.session_state.working = after
+    log = list(st.session_state.get("clean_log") or [])
+    log.append(
+        {
+            "步骤": len(log) + 1,
+            "操作说明": outcome.message,
+            "行数变化": f"{len(before):,} → {len(after):,}",
+            "列数变化": f"{before.shape[1]} → {after.shape[1]}",
+        }
+    )
+    st.session_state.clean_log = log
+    st.session_state.pending_clean = None
     st.session_state.version = int(st.session_state.get("version", 0)) + 1
     _clear_results()
-    st.session_state.flash = ("success", outcome.message)
+    st.session_state.flash = ("success", f"已确认并应用「{title}」：{outcome.message}")
     st.rerun()
 
 
-def _run_clean(operation: Callable[[], CleanResult]) -> None:
+def _run_clean(operation: Callable[[], CleanResult], title: str = "清洗方案") -> None:
+    """先计算并暂存清洗结果，等用户确认后才提交；不直接改动工作数据。"""
     try:
         outcome = operation()
     except ValueError as exc:
         st.error(str(exc))
         return
-    _commit_outcome(outcome)
+    if not outcome.changed:
+        st.session_state.flash = ("info", outcome.message)
+        st.rerun()
+        return
+    st.session_state.pending_clean = {
+        "title": title,
+        "rule": outcome.message,
+        "df": outcome.df.reset_index(drop=True),
+        "before_rows": int(len(st.session_state.working)),
+        "before_cols": int(st.session_state.working.shape[1]),
+    }
+    st.rerun()
+
+
+def _confirm_pending_cb() -> None:
+    pending = st.session_state.get("pending_clean")
+    if not pending:
+        return
+    _commit_outcome(
+        CleanResult(df=pending["df"], changed=True, message=pending["rule"]),
+        title=str(pending.get("title") or "清洗方案"),
+    )
+
+
+def _cancel_pending_cb() -> None:
+    st.session_state.pending_clean = None
+    st.session_state.flash = ("info", "已取消待确认的清洗方案，数据未改动。")
+    st.rerun()
+
+
+def _select_need_cb(need_id: int) -> None:
+    st.session_state.selected_need_id = int(need_id)
+    st.session_state.need_stage = "confirm"
+    st.session_state.guided_result = None
+
+
+def _restart_need_cb() -> None:
+    st.session_state.need_stage = "confirm"
+    st.session_state.guided_result = None
+
+
+def _clear_need_cb() -> None:
+    st.session_state.selected_need_id = None
+    st.session_state.need_stage = None
+    st.session_state.guided_result = None
+
+
+def _goto_brief_cb() -> None:
+    st.session_state["main_tabs"] = TAB_BRIEF
+
+
+def _select_need_from_number_cb() -> None:
+    need_id = st.session_state.get("need_select")
+    if need_id is not None:
+        _select_need_cb(int(need_id))
+
+
+def _select_need_from_goal_cb() -> None:
+    briefing: Briefing | None = st.session_state.get("briefing")
+    goal = str(st.session_state.get("goal_text") or "").strip()
+    if briefing is None:
+        return
+    matched = select_need_for_goal(briefing.needs, goal)
+    if matched is None:
+        st.session_state.flash = (
+            "warning",
+            "没有在当前 3-8 个可执行需求中匹配到你的补充目标。请点击上方任一按钮，或换一种说法（如“趋势”“排名”“异常值”“透视”）。",
+        )
+        return
+    _select_need_cb(matched.id)
+    st.session_state.flash = ("info", f"已按补充目标匹配到【{matched.id}】：{matched.need}")
 
 
 # ---------------------------------------------------------------------------
@@ -420,6 +705,25 @@ def _quality_card_html(notes: list[tuple[str, str]]) -> str:
     )
 
 
+def _status_tag_class(status: str) -> str:
+    return {"正常": "tf-tag-mint", "需确认": "tf-tag-lemon", "异常": "tf-tag-pink"}.get(status, "tf-tag-sky")
+
+
+def _render_scene_library(expanded: bool = False) -> None:
+    """完整展示 6 大类场景库；只展示，不删减。"""
+    with st.expander("应用场景库 · 6 大类 / 31 个场景（完整保留）", expanded=expanded):
+        for category, scenes in SCENE_CATEGORIES:
+            chips = "".join(f'<span class="tf-scene-chip">{html.escape(scene)}</span>' for scene in scenes)
+            st.markdown(
+                '<div class="tf-scene-cat">'
+                f'<div class="tf-scene-cat-name">{html.escape(category)}</div>'
+                f'<div class="tf-scene-row">{chips}</div>'
+                "</div>",
+                unsafe_allow_html=True,
+            )
+        st.caption("场景库名称保持完整；首轮匹配只从库中挑选最相关的 1-3 个，并说明命中的字段或内容依据。")
+
+
 def _suggest_x_column(df: pd.DataFrame) -> str:
     """为折线图优先挑选日期 / 时间列。"""
     columns = [str(column) for column in df.columns]
@@ -473,13 +777,13 @@ def _render_hero() -> None:
           <div class="tf-hero-main">
             <div class="tf-kicker">Streamlit · Pandas · Plotly</div>
             <h1>表析 <span>TableFlow</span></h1>
-            <p>上传表格，几步完成数据体检、清洗、汇总统计、分组归类与可视化，最后导出可直接交付的 CSV 或 Excel 工作簿。</p>
+            <p>上传表格后先看首轮识别与质量报告，再从 3-8 个可执行需求中选择并确认清洗策略；统计、分组、图表与导出都在可回退的流程中完成。</p>
           </div>
           <div class="tf-hero-side">
             <span class="tf-tag tf-tag-lemon">零代码</span>
-            <span class="tf-tag tf-tag-mint">CSV / XLSX</span>
-            <span class="tf-tag tf-tag-sky">实时预览</span>
-            <span class="tf-tag tf-tag-lav">可撤销清洗</span>
+            <span class="tf-tag tf-tag-mint">首轮报告</span>
+            <span class="tf-tag tf-tag-sky">场景匹配</span>
+            <span class="tf-tag tf-tag-lav">先确认后清洗</span>
           </div>
         </div>
         """,
@@ -499,8 +803,8 @@ def _render_welcome() -> None:
           </div>
           <div class="tf-step">
             <div class="tf-step-no step-mint">02</div>
-            <h4>体检与清洗</h4>
-            <p>查看缺失、重复与字段类型；按需填充缺失值、去重、清理文本、转换类型、创建计算列。</p>
+            <h4>先报告，再确认清洗</h4>
+            <p>自动生成读取、字段、质量、转换与校验报告；每条清洗规则先预览影响、由你确认后再应用。</p>
           </div>
           <div class="tf-step">
             <div class="tf-step-no step-sky">03</div>
@@ -552,15 +856,16 @@ def _render_welcome() -> None:
         st.markdown(
             """
             <div class="tf-capability-row">
-              <span class="tf-capability tf-cap-lemon">描述统计</span>
-              <span class="tf-capability tf-cap-mint">分组求和 / 均值 / 最值</span>
-              <span class="tf-capability tf-cap-sky">归类频次与占比</span>
-              <span class="tf-capability tf-cap-peach">缺失值处理</span>
-              <span class="tf-capability tf-cap-lav">重复值处理</span>
-              <span class="tf-capability">类型转换</span>
-              <span class="tf-capability">计算列</span>
-              <span class="tf-capability tf-cap-lemon">6 种图表</span>
-              <span class="tf-capability tf-cap-mint">Excel 多表导出</span>
+              <span class="tf-capability tf-cap-lemon">首轮预处理报告</span>
+              <span class="tf-capability tf-cap-mint">31 个应用场景匹配</span>
+              <span class="tf-capability tf-cap-sky">按钮式候选需求</span>
+              <span class="tf-capability tf-cap-peach">先确认后清洗</span>
+              <span class="tf-capability tf-cap-lav">问题清单与变更记录</span>
+              <span class="tf-capability">描述统计</span>
+              <span class="tf-capability">分组求和 / 均值 / 最值</span>
+              <span class="tf-capability">归类频次与占比</span>
+              <span class="tf-capability">6 种图表</span>
+              <span class="tf-capability">Excel 多表导出</span>
             </div>
             """,
             unsafe_allow_html=True,
@@ -569,8 +874,24 @@ def _render_welcome() -> None:
     st.markdown(
         """
         <div class="tf-tip">
+          <b>使用方式：</b>上传后先看「首轮分析」的 5 部分报告，不自动清洗；在 3-8 个候选需求中点击一个按钮并确认清洗策略，才会在独立分析副本上执行。
+          所有操作都会说明规则、保留原始数据并可回退。
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    _section_header(
+        "应用场景库",
+        "6 大类别、31 个场景全部保留；首轮分析会自动匹配其中最相关的 1-3 个，并给出字段依据。",
+    )
+    _render_scene_library(expanded=True)
+
+    st.markdown(
+        """
+        <div class="tf-tip">
           <b>数据安全提示：</b>所有文件只在当前 Streamlit 会话的内存中处理，不会写入磁盘，也不会发送给第三方。
-          刷新页面或关闭标签页后，当前会话的数据与清洗步骤会被清空；请及时导出结果。
+          刷新页面或关闭标签页后，当前会话的数据与清洗步骤会被清空；请及时导出结果。疑似敏感字段会在首轮样例中脱敏显示。
         </div>
         """,
         unsafe_allow_html=True,
@@ -614,6 +935,8 @@ def _render_sidebar() -> None:
         st.session_state.upload_id = None
         st.session_state.upload_error = None
         st.session_state.sheets = {}
+        st.session_state.upload_sheets = {}
+        st.session_state.upload_meta = None
         st.session_state.sheet_names = []
         st.session_state.active_sheet = None
         st.session_state.upload_name = None
@@ -650,7 +973,7 @@ def _render_sidebar() -> None:
         st.session_state.get("working") is not None
         and st.session_state.get("source_kind") == "sample"
         and uploaded is not None
-        and st.session_state.get("sheets")
+        and st.session_state.get("upload_sheets")
     ):
         st.button(
             "切换回上传文件",
@@ -685,12 +1008,20 @@ def _render_sidebar() -> None:
             """,
             unsafe_allow_html=True,
         )
+        st.button(
+            "查看首轮分析与可选需求",
+            key="side_brief_btn",
+            icon=":material/assignment:",
+            width="stretch",
+            on_click=_goto_brief_cb,
+        )
 
     with st.expander("使用小贴士", expanded=False):
         st.markdown(
-            "- **先体检再清洗**：在「数据总览」查看缺失、重复与字段类型。\n"
-            "- **每一步都可撤销**：清洗操作最多保留 8 步撤销记录；恢复原始数据会清空撤销栈。\n"
-            "- **统计跟随工作数据**：统计、分组和图表都基于清洗后的当前数据，导出也包含原始数据。\n"
+            "- **先报告后清洗**：上传后先在「首轮分析」查看读取识别、字段识别、质量检查与问题清单。\n"
+            "- **先确认再执行**：手动清洗和按钮式需求都会先显示规则与影响范围，确认后才改动数据。\n"
+            "- **每一步都可撤销**：清洗操作最多保留 8 步撤销记录；恢复原始数据会清空撤销栈与变更记录。\n"
+            "- **统计跟随工作数据**：统计、分组和图表基于清洗后的当前数据，导出也包含原始数据与清洗记录。\n"
             "- **Excel 导出上限**：工作簿最多导出 50,000 行；更大的数据请使用 CSV。"
         )
 
@@ -698,6 +1029,540 @@ def _render_sidebar() -> None:
         '<div class="tf-side-foot">数据仅在当前会话内存中处理，不写入磁盘、不发送给第三方。<br>刷新或关闭页面后会话会被清空。</div>',
         unsafe_allow_html=True,
     )
+
+
+# ---------------------------------------------------------------------------
+# Tab 0：首轮分析（先识别、先报告、先给选项）
+# ---------------------------------------------------------------------------
+
+
+def _find_need(briefing: Briefing, need_id: int | None) -> NeedOption | None:
+    if need_id is None:
+        return None
+    return next((need for need in briefing.needs if need.id == int(need_id)), None)
+
+
+def _render_report_card(section: Any) -> None:
+    items = "".join(f"<li>{html.escape(str(item))}</li>" for item in section.items)
+    status_class = _status_tag_class(section.status)
+    st.markdown(
+        '<div class="tf-report-card">'
+        '<div class="tf-report-head">'
+        '<div class="tf-report-heading">'
+        f'<span class="tf-report-no">{int(section.index):02d}</span>'
+        f'<span class="tf-report-title">{html.escape(section.title)}</span>'
+        "</div>"
+        f'<span class="tf-tag {status_class}">{html.escape(section.status)}</span>'
+        "</div>"
+        f'<ul class="tf-report-items">{items}</ul>'
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _render_file_summary(briefing: Briefing) -> None:
+    report = briefing.report
+    file = report.file
+    _section_header(
+        "1 · 文件识别摘要",
+        "文件、工作表、行列数、字段列表、脱敏样例与主键候选都在这里；这一阶段只读取，不修改任何数据。",
+    )
+    real_issue_count = len(report.issues)
+    tags = [
+        ('tf-tag-sky', '内置示例' if file.source_kind == 'sample' else '上传文件'),
+        ('tf-tag-lav', file.file_type),
+        ('tf-tag-mint', f'{file.rows:,} 行 × {file.columns} 列'),
+        ('tf-tag-lemon' if report.quality.overall_status != '正常' else 'tf-tag-mint', f'质量问题 {real_issue_count} 项'),
+    ]
+    if report.sensitive_fields:
+        tags.append(('tf-tag-pink', f'疑似敏感字段 {len(report.sensitive_fields)} 个'))
+    tag_html = "".join(f'<span class="tf-tag {cls}">{html.escape(text)}</span>' for cls, text in tags)
+    st.markdown(f'<div class="tf-file-strip">{tag_html}</div>', unsafe_allow_html=True)
+
+    with st.container(border=True):
+        left, right = st.columns([1.18, 1.05], gap="medium")
+        with left:
+            if "XLSX" in file.file_type:
+                sheet_names = "、".join(file.sheet_names) or "（未提供）"
+                sheet_text = f"{sheet_names}（当前分析：{file.active_sheet}）"
+            else:
+                sheet_text = f"不适用（文本文件按单表解析，逻辑表：{file.active_sheet}）"
+            file_lines = [
+                f"<span><b>文件：</b>{html.escape(file.filename)}</span>",
+                f"<span><b>工作表：</b>{html.escape(sheet_text)}</span>",
+                f"<span><b>表头行：</b>第 {file.header_row} 行</span>",
+                f"<span><b>数据区域：</b>{html.escape(file.data_area)}</span>",
+                f"<span><b>编码 / 分隔符：</b>{html.escape(file.encoding)} / {html.escape(file.delimiter)}</span>",
+            ]
+            st.markdown(f'<div class="tf-file-line">{"".join(file_lines)}</div>', unsafe_allow_html=True)
+
+            field_chips = "".join(
+                f'<span class="tf-field-chip">{html.escape(profile.name)}<span>{html.escape(profile.role)}</span></span>'
+                for profile in report.fields
+            )
+            st.markdown('<div class="tf-need-hint"><b>字段列表（全部）</b></div>', unsafe_allow_html=True)
+            st.markdown(f'<div class="tf-field-chips">{field_chips}</div>', unsafe_allow_html=True)
+
+            if report.key_candidates:
+                key_text = "；".join(
+                    f"「{html.escape(candidate.field)}」唯一率 {candidate.unique_ratio:.1f}%"
+                    + (f"、重复 {candidate.duplicate_rows} 行" if candidate.duplicate_rows else "")
+                    + (f"、缺失 {candidate.missing} 行" if candidate.missing else "")
+                    for candidate in report.key_candidates
+                )
+                key_text += "（候选，需确认）"
+            else:
+                key_text = "未识别到明显的单字段主键候选；可能是多字段组合键，需你确认。"
+            st.markdown(
+                f'<div class="tf-file-line"><b>主键 / 唯一键候选：</b>{key_text}</div>',
+                unsafe_allow_html=True,
+            )
+            if report.sensitive_fields:
+                st.markdown(
+                    '<div class="tf-privacy-inline"><b>隐私提示：</b>疑似敏感字段 '
+                    + "、".join(f"「{html.escape(name)}」" for name in report.sensitive_fields)
+                    + ' 在样例与字段示例中已脱敏；分享或外发前请再次确认。</div>',
+                    unsafe_allow_html=True,
+                )
+        with right:
+            st.caption(f"前 {min(3, len(report.preview))} 行样例；宽表可在表格内横向滚动。")
+            st.dataframe(
+                report.preview,
+                width="stretch",
+                hide_index=True,
+                height=min(230, 44 + 35 * max(1, len(report.preview))),
+            )
+            if report.masked_preview_fields:
+                st.caption("已脱敏字段：" + "、".join(f"「{name}」" for name in report.masked_preview_fields))
+            else:
+                st.caption("未检测到需要脱敏的字段。")
+
+
+def _render_preprocess_report(briefing: Briefing) -> None:
+    report = briefing.report
+    quality = report.quality
+    _section_header(
+        "2 · 数据预处理报告",
+        "按读取识别 → 字段识别 → 质量检查 → 清洗建议 → 转换建议 → 数据校验 → 结构处理 → 质量报告 → 原始数据保护九项完整输出。",
+    )
+    tags = [
+        ('tf-tag-lemon' if quality.missing_cells else 'tf-tag-mint', f'缺失率 {quality.missing_rate:.2f}%'),
+        ('tf-tag-pink' if quality.duplicate_rows else 'tf-tag-mint', f'重复率 {quality.duplicate_rate:.2f}%'),
+        ('tf-tag-lemon' if quality.outlier_cells else 'tf-tag-mint', f'IQR 异常 {quality.outlier_cells} 个'),
+        ('tf-tag-lemon' if report.issues else 'tf-tag-mint', f'问题 / 提示 {len(report.issues)} 项'),
+    ]
+    if report.sensitive_fields:
+        tags.append(('tf-tag-pink', f'敏感字段 {len(report.sensitive_fields)} 个'))
+    tag_html = "".join(f'<span class="tf-tag {cls}">{html.escape(text)}</span>' for cls, text in tags)
+    st.markdown(f'<div class="tf-file-strip">{tag_html}</div>', unsafe_allow_html=True)
+    st.caption("状态标签：薄荷绿 = 正常，柠檬黄 = 需确认，粉红 = 异常；每项结论均来自当前表格的实际检查。")
+
+    sections = report.sections
+    cols = st.columns(2)
+    for index, section in enumerate(sections):
+        with cols[index % 2]:
+            _render_report_card(section)
+
+    st.markdown(
+        '<div class="tf-issue-table-title">问题清单 · 字段 / 问题数量 / 影响范围 / 推荐处理方式 / 需用户确认</div>',
+        unsafe_allow_html=True,
+    )
+    issues = issue_frame(report.issues)
+    if issues.empty:
+        st.success("未发现缺失、重复、异常值、格式 / 枚举 / 逻辑冲突或隐私提示。")
+    else:
+        st.dataframe(
+            issues,
+            width="stretch",
+            hide_index=True,
+            height=min(620, 44 + 35 * len(issues)),
+        )
+        st.caption("“需用户确认”为“是”的项目，未确认前不会自动执行任何处理；隐私提示只给建议，不做自动脱敏覆盖。")
+
+    with st.expander(f"字段识别表 · 全部 {len(report.fields)} 个字段（点击展开）", expanded=False):
+        st.dataframe(
+            fields_frame(report.fields),
+            width="stretch",
+            hide_index=True,
+            height=min(620, 44 + 35 * max(1, len(report.fields))),
+        )
+        st.caption("字段角色为规则识别结果；单位只从字段名中的明确标注读取，未标注时显示“未标注”，不猜测。")
+
+
+def _render_scene_matching(briefing: Briefing) -> None:
+    _section_header(
+        "3 · 应用场景匹配",
+        "从下方完整场景库中匹配最相关的 1-3 个；业务场景依据字段 / 内容命中，结构推荐会明确标注。",
+    )
+    matches = briefing.scenes
+    if not matches:
+        st.warning("暂时无法匹配场景，请补充数据后重试。")
+        return
+    cols = st.columns(len(matches))
+    for index, match in enumerate(matches):
+        with cols[index]:
+            if match.generic:
+                tag_class, tag_text = "tf-tag-sky", "结构推荐"
+            else:
+                tag_class, tag_text = "tf-tag-lemon", "业务匹配"
+            rank_text = "最匹配" if index == 0 else ("次匹配" if index == 1 else "补充匹配")
+            basis = html.escape(match.reason)
+            if match.matched_keywords:
+                basis += "<br><span class='tf-scene-rank'>命中关键词：" + html.escape("、".join(match.matched_keywords[:8])) + "</span>"
+            if match.generic:
+                basis += "<br><span class='tf-scene-rank'>这是基于字段结构的通用推荐，不代表已识别出具体业务。</span>"
+            st.markdown(
+                '<div class="tf-scene-match-card">'
+                f'<div class="tf-scene-match-top"><span class="tf-scene-rank">{rank_text}</span>'
+                f'<span class="tf-tag {tag_class}">{tag_text}</span></div>'
+                f'<div class="tf-scene-name">{html.escape(match.full_name)}</div>'
+                f'<div class="tf-scene-basis">{basis}</div>'
+                "</div>",
+                unsafe_allow_html=True,
+            )
+    st.caption("匹配只说明哪些字段与场景相似；若不符合你的实际业务，请通过下方澄清问题或补充目标说明。")
+    _render_scene_library(expanded=False)
+
+
+def _render_needs(briefing: Briefing) -> None:
+    _section_header(
+        "4 · 可选需求（按钮 / 提示词）",
+        "3-8 个可执行需求已按匹配度排序。点击按钮后再确认清洗策略；也可以复制提示词，或按编号选择。",
+    )
+    selected_id = st.session_state.get("selected_need_id")
+    cols = st.columns(2)
+    for index, need in enumerate(briefing.needs):
+        with cols[index % 2]:
+            with st.container(border=True):
+                st.button(
+                    need.button_label,
+                    key=f"need_btn_{need.id}",
+                    width="stretch",
+                    type="primary" if selected_id == need.id else "secondary",
+                    help="点击后进入需求确认与清洗策略确认；确认前不会执行。",
+                    on_click=_select_need_cb,
+                    args=(need.id,),
+                )
+                st.markdown('<div class="tf-need-card-caption">可复制提示词</div>', unsafe_allow_html=True)
+                st.code(need.prompt, language=None)
+    st.caption(
+        f"当前给出 {len(briefing.needs)} 个候选需求（要求 3-8 个），每个按钮对应一个可执行需求；提示词可直接复制到对话中使用。"
+    )
+
+    with st.expander("也可以按编号选择 / 补充目标", expanded=False):
+        id_options = [need.id for need in briefing.needs]
+        if id_options:
+            select_col, button_col = st.columns([3, 1], vertical_alignment="bottom")
+            with select_col:
+                st.selectbox(
+                    "按按钮编号选择",
+                    options=id_options,
+                    format_func=lambda need_id: next(
+                        (f"【{need.id}】{need.need}" for need in briefing.needs if need.id == need_id),
+                        f"【{need_id}】",
+                    ),
+                    key="need_select",
+                )
+            with button_col:
+                st.button(
+                    "按编号选择",
+                    key="need_use_number_btn",
+                    width="stretch",
+                    on_click=_select_need_from_number_cb,
+                )
+        goal_col, goal_button_col = st.columns([3, 1], vertical_alignment="bottom")
+        with goal_col:
+            st.text_input(
+                "补充目标（会匹配上方候选需求）",
+                key="goal_text",
+                placeholder="例如：按区域看销售额的趋势、按部门排名、检查异常值",
+            )
+        with goal_button_col:
+            st.button(
+                "按目标匹配",
+                key="goal_match_btn",
+                width="stretch",
+                on_click=_select_need_from_goal_cb,
+            )
+        st.caption("补充目标只会匹配上方 3-8 个可执行需求；匹配不到时会提示，不会声称执行未实现的需求。")
+
+
+def _render_guided_confirm(briefing: Briefing, need: NeedOption) -> None:
+    report = briefing.report
+    raw: pd.DataFrame | None = st.session_state.get("raw")
+    if raw is None:
+        st.warning("原始数据快照不可用，请重新载入或上传数据。")
+        return
+    scope = [field for field in need.params.get("scope_fields", []) if field in raw.columns]
+    scope_text = "、".join(f"「{html.escape(str(field))}」" for field in scope) if scope else "无"
+    scope_more = "（其余字段不纳入本次清洗）" if len(scope) < raw.shape[1] else ""
+
+    with st.container(border=True):
+        st.markdown('<div class="tf-guide-heading">需求确认与清洗策略：确认后才会执行</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="tf-guide-restate">'
+            f'<div class="tf-guide-row"><b>场景</b><span>{html.escape(need.scene)}</span></div>'
+            f'<div class="tf-guide-row"><b>需求</b><span>{html.escape(need.need)}</span></div>'
+            f'<div class="tf-guide-row"><b>预期输出</b><span>{html.escape(need.output)}</span></div>'
+            f'<div class="tf-guide-row"><b>输出口径</b><span>{html.escape(need.caliber)}</span></div>'
+            f'<div class="tf-guide-row"><b>涉及字段</b><span>{scope_text}{scope_more}</span></div>'
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            '<div class="tf-guide-note">'
+            f"首轮预处理摘要：{raw.shape[0]:,} 行 × {raw.shape[1]} 列；缺失 {report.quality.missing_cells:,} 格"
+            f"（{report.quality.missing_rate:.2f}%）；重复 {report.quality.duplicate_rows:,} 行；"
+            f"问题 / 提示 {len(report.issues)} 项；完整报告见上方。<br>"
+            "本次按按钮执行的分析基于<b>原始上传快照的独立副本</b>；原始数据与当前工作数据都不会被改写，"
+            "你在「数据清洗」页手动应用的步骤不会并入本次按钮分析。"
+            + (" 疑似敏感字段不纳入自动清洗范围。" if report.sensitive_fields else "")
+            + "</div>",
+            unsafe_allow_html=True,
+        )
+
+        with st.form("form_guided_confirm", border=False):
+            col1, col2 = st.columns(2)
+            with col1:
+                dup_label = st.radio(
+                    "重复值策略",
+                    options=list(STRATEGY_OPTIONS["duplicates"].values()),
+                    key=f"guide_dup_{st.session_state.get('dataset_id')}_{need.id}",
+                )
+                st.caption("按全部字段判重；保留或删除只作用于分析副本。")
+                missing_label = st.radio(
+                    "缺失值策略",
+                    options=list(STRATEGY_OPTIONS["missing"].values()),
+                    key=f"guide_missing_{st.session_state.get('dataset_id')}_{need.id}",
+                )
+                st.caption("只处理本次涉及字段；中位数仅作用于数值字段，文本缺失保持；众数用于范围字段。")
+            with col2:
+                outlier_label = st.radio(
+                    "异常值策略",
+                    options=list(STRATEGY_OPTIONS["outliers"].values()),
+                    key=f"guide_outliers_{st.session_state.get('dataset_id')}_{need.id}",
+                )
+                st.caption("IQR 1.5 倍边界；只处理数值字段；IQR=0 的字段不判定、不处理。")
+                text_label = st.radio(
+                    "文本空白策略",
+                    options=list(STRATEGY_OPTIONS["text"].values()),
+                    key=f"guide_text_{st.session_state.get('dataset_id')}_{need.id}",
+                )
+                st.caption("只清理范围字段中的文本列：去首尾空白、合并连续空白、空串转缺失。")
+            submitted = st.form_submit_button(
+                "确认策略并执行分析",
+                type="primary",
+                icon=":material/fact_check:",
+                width="content",
+            )
+            if submitted:
+                reverse = {
+                    key: {label: code for code, label in STRATEGY_OPTIONS[key].items()}
+                    for key in STRATEGY_OPTIONS
+                }
+                strategy = {
+                    "duplicates": reverse["duplicates"][dup_label],
+                    "missing": reverse["missing"][missing_label],
+                    "outliers": reverse["outliers"][outlier_label],
+                    "text": reverse["text"][text_label],
+                }
+                try:
+                    with st.spinner("正在按确认的策略生成结果…"):
+                        result = execute_need(raw, report, need, strategy)
+                except Exception as exc:  # 错误要显示，不假装成功
+                    st.error(f"执行失败：{exc}")
+                else:
+                    st.session_state.guided_result = result
+                    st.session_state.need_stage = "done"
+                    st.session_state.flash = (
+                        "success",
+                        f"已完成【{need.id}】{need.need}；原始数据未修改，详见下方结果。",
+                    )
+                    st.rerun()
+        st.button(
+            "取消并重新选择",
+            key="need_cancel_btn",
+            icon=":material/close:",
+            width="content",
+            on_click=_clear_need_cb,
+        )
+
+
+def _decisions_frame(decisions: list[str]) -> pd.DataFrame:
+    return pd.DataFrame(
+        [{"序号": index, "清洗变更说明": text} for index, text in enumerate(decisions, start=1)]
+    )
+
+
+def _render_guided_result(briefing: Briefing, result: GuidedResult) -> None:
+    need = result.need
+    report = briefing.report
+    raw: pd.DataFrame | None = st.session_state.get("raw")
+    st.success(
+        f"已按你确认的策略完成【{need.id}】{need.need}；分析在独立副本上执行，原始数据快照未被修改。"
+    )
+    st.markdown('<div class="tf-guide-heading">处理结果</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="tf-guide-restate">'
+        f'<div class="tf-guide-row"><b>场景</b><span>{html.escape(need.scene)}</span></div>'
+        f'<div class="tf-guide-row"><b>需求</b><span>{html.escape(need.need)}</span></div>'
+        f'<div class="tf-guide-row"><b>预期输出</b><span>{html.escape(need.output)}</span></div>'
+        f'<div class="tf-guide-row"><b>输出口径</b><span>{html.escape(need.caliber)}</span></div>'
+        f'<div class="tf-guide-row"><b>首轮报告</b><span>{result.before_rows:,} 行 × {raw.shape[1] if raw is not None else report.file.columns} 列；'
+        f'问题 / 提示 {len(report.issues)} 项；清洗后分析副本 {result.after_rows:,} 行。</span></div>'
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+    decisions_html = "".join(f"<li>{html.escape(text)}</li>" for text in result.decisions)
+    st.markdown('<div class="tf-result-section-label">预处理与清洗变更说明</div>', unsafe_allow_html=True)
+    st.markdown(f'<ul class="tf-result-list">{decisions_html}</ul>', unsafe_allow_html=True)
+
+    if result.tables:
+        for table in result.tables:
+            _sub_title(table.title)
+            st.dataframe(
+                table.frame,
+                width="stretch",
+                hide_index=True,
+                height=min(620, 44 + 35 * max(1, len(table.frame))),
+            )
+            if table.caption:
+                st.caption(table.caption)
+    else:
+        st.info("本次需求的主要输出是下方「问题清单（清洗后）」。")
+
+    _sub_title("问题清单（清洗后分析副本）")
+    if result.issues.empty:
+        st.success("按当前策略处理后，未发现剩余的数据质量问题。")
+    else:
+        st.dataframe(
+            result.issues,
+            width="stretch",
+            hide_index=True,
+            height=min(560, 44 + 35 * len(result.issues)),
+        )
+    st.caption("本表为应用你确认的清洗策略后重新检查的剩余问题；清洗前的完整问题见首轮预处理报告。")
+
+    assumptions_html = "".join(f"<li>{html.escape(text)}</li>" for text in result.assumptions)
+    st.markdown('<div class="tf-result-section-label">假设与需确认项</div>', unsafe_allow_html=True)
+    st.markdown(f'<ul class="tf-result-list">{assumptions_html}</ul>', unsafe_allow_html=True)
+
+    st.markdown('<div class="tf-result-section-label">可复现操作步骤（Excel 公式 / 数据透视 / 筛选条件 / 图表类型）</div>', unsafe_allow_html=True)
+    st.markdown("\n".join(f"- {step}" for step in result.steps))
+
+    # 本次结果工作簿：保留原始数据对照、清洗后分析副本、结果表、问题清单与清洗变更
+    if raw is not None:
+        sheets: dict[str, pd.DataFrame] = {
+            "原始数据": raw,
+            "分析副本": result.cleaned_df,
+        }
+        for table in result.tables:
+            sheets[table.title] = table.frame
+        sheets["问题清单"] = result.issues
+        sheets["清洗变更"] = _decisions_frame(result.decisions)
+        too_large = any(len(frame) > EXCEL_ROW_LIMIT for frame in sheets.values())
+    else:
+        sheets = {}
+        too_large = True
+    st.markdown('<div class="tf-result-section-label">下载本次结果</div>', unsafe_allow_html=True)
+    if raw is not None and report.sensitive_fields:
+        st.markdown(
+            '<div class="tf-privacy-inline"><b>隐私提示：</b>本次工作簿包含原始数据与分析副本，含疑似敏感字段 '
+            + "、".join(f"「{html.escape(name)}」" for name in report.sensitive_fields)
+            + "；请先在安全环境中脱敏，再分享或外发。</div>",
+            unsafe_allow_html=True,
+        )
+    if raw is None:
+        st.info("原始数据快照不可用，无法生成结果工作簿。")
+    elif too_large:
+        st.warning("结果工作簿中有工作表超过 Excel 导出上限 50,000 行，已禁用 Excel 下载；结果表仍可在上方查看。")
+    else:
+        workbook = _excel_export(sheets)
+        st.download_button(
+            "下载本次结果（Excel）",
+            data=workbook,
+            file_name=f"{_safe_stem(str(st.session_state.get('filename') or 'tableflow'))}_需求结果.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            icon=":material/download:",
+            width="content",
+            key=f"dl_guided_{need.id}",
+            on_click="ignore",
+        )
+        st.caption("工作簿包含：原始数据、分析副本、本次结果表、清洗后问题清单、清洗变更记录。")
+    st.caption("结果仅保存在当前会话内存中；刷新或关闭页面会清空。切换需求或重新确认策略可生成新的结果。")
+
+    button_col1, button_col2, _ = st.columns([1.1, 1.0, 2.4])
+    with button_col1:
+        st.button(
+            "重新确认清洗策略",
+            key="need_restart_btn",
+            width="stretch",
+            on_click=_restart_need_cb,
+        )
+    with button_col2:
+        st.button(
+            "更换需求",
+            key="need_clear_btn",
+            width="stretch",
+            on_click=_clear_need_cb,
+        )
+
+
+def _render_selection_guidance(briefing: Briefing) -> None:
+    _section_header(
+        "5 · 请选择",
+        "请点击上方任一按钮（等同于回复按钮编号），或复制提示词，或补充目标。若需清洗，下一步会先确认缺失值 / 异常值 / 重复值 / 文本策略。",
+    )
+    questions_html = "".join(f"<li>{html.escape(question)}</li>" for question in briefing.questions)
+    st.markdown(
+        '<div class="tf-guide-note">为把结果做准，请先确认以下信息（1-3 个澄清问题）；未确认的假设不会写成既定事实。</div>'
+        f'<ol class="tf-question-list">{questions_html}</ol>',
+        unsafe_allow_html=True,
+    )
+
+    selected = _find_need(briefing, st.session_state.get("selected_need_id"))
+    if selected is None:
+        st.info("尚未选择需求，也没有执行任何处理。点击上方按钮、按编号选择，或补充目标后继续。")
+        return
+    stage = st.session_state.get("need_stage")
+    if stage == "confirm":
+        _render_guided_confirm(briefing, selected)
+    elif stage == "done":
+        result: GuidedResult | None = st.session_state.get("guided_result")
+        if result is None or result.need.id != selected.id:
+            st.warning("上一次结果已失效，请重新确认清洗策略。")
+            return
+        _render_guided_result(briefing, result)
+    else:
+        st.session_state.need_stage = "confirm"
+        st.rerun()
+
+
+def render_briefing() -> None:
+    briefing = _ensure_briefing()
+    if briefing is None:
+        st.info("请先上传表格或载入示例数据。")
+        return
+    _section_header(
+        "上传后的首轮分析",
+        "先识别、先报告、先给选项；首轮不会自动清洗或覆盖原始数据。以下 5 部分构成本次上传的首轮报告。",
+    )
+    st.markdown(
+        f'<div class="tf-file-strip">'
+        f'<span class="tf-tag tf-tag-lemon">① 文件识别</span>'
+        f'<span class="tf-tag tf-tag-mint">② 预处理报告</span>'
+        f'<span class="tf-tag tf-tag-sky">③ 场景匹配</span>'
+        f'<span class="tf-tag tf-tag-lav">④ 可选需求</span>'
+        f'<span class="tf-tag tf-tag-peach">⑤ 请选择</span>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+    _render_file_summary(briefing)
+    _render_preprocess_report(briefing)
+    _render_scene_matching(briefing)
+    _render_needs(briefing)
+    _render_selection_guidance(briefing)
 
 
 # ---------------------------------------------------------------------------
@@ -727,12 +1592,30 @@ def render_overview(df: pd.DataFrame) -> None:
 
     st.markdown(_quality_card_html(quality_notes(df, overview)), unsafe_allow_html=True)
 
+    briefing = _ensure_briefing()
+    sensitive_fields = briefing.report.sensitive_fields if briefing is not None else []
+    overview_display = overview.copy()
+    if sensitive_fields and briefing is not None:
+        masked_samples = {
+            profile.name: profile.sample for profile in briefing.report.fields if profile.sensitive
+        }
+        overview_display["示例值"] = [
+            masked_samples.get(str(field), sample)
+            for field, sample in zip(overview_display["字段"], overview_display["示例值"])
+        ]
+        st.markdown(
+            '<div class="tf-privacy-inline"><b>隐私提示：</b>疑似敏感字段 '
+            + "、".join(f"「{html.escape(name)}」" for name in sensitive_fields)
+            + " 在字段示例与下方数据预览中已脱敏；统计、图表与导出仍使用完整值，异地分享前请先确认。</div>",
+            unsafe_allow_html=True,
+        )
+
     _section_header("字段概览", "每个字段的类型、完整度、唯一值数量和示例值一目了然。")
     st.dataframe(
-        overview,
+        overview_display,
         width="stretch",
         hide_index=True,
-        height=min(480, 44 + 35 * len(overview)),
+        height=min(480, 44 + 35 * len(overview_display)),
         column_config={
             "字段": st.column_config.TextColumn("字段", width="medium"),
             "类型": st.column_config.TextColumn("类型", width="small"),
@@ -752,11 +1635,19 @@ def render_overview(df: pd.DataFrame) -> None:
 
     _section_header("数据预览", "预览前 500 行，排序、搜索和全屏查看都不会改变数据本身。")
     preview = df.head(PREVIEW_ROWS)
+    if sensitive_fields:
+        preview = mask_sensitive_frame(preview, sensitive_fields)
     st.dataframe(preview, width="stretch", hide_index=True, height=400)
     if total_rows > PREVIEW_ROWS:
-        st.caption(f"仅预览前 {PREVIEW_ROWS:,} 行，共 {total_rows:,} 行；统计、图表与导出始终基于完整数据。")
+        st.caption(
+            f"仅预览前 {PREVIEW_ROWS:,} 行，共 {total_rows:,} 行；统计、图表与导出始终基于完整数据。"
+            + ("疑似敏感字段已脱敏显示。" if sensitive_fields else "")
+        )
     else:
-        st.caption(f"共 {total_rows:,} 行 × {df.shape[1]} 列。可点击表格右上角的全屏按钮查看完整数据。")
+        st.caption(
+            f"共 {total_rows:,} 行 × {df.shape[1]} 列。可点击表格右上角的全屏按钮查看完整数据。"
+            + ("疑似敏感字段已脱敏显示。" if sensitive_fields else "")
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -767,8 +1658,53 @@ def render_overview(df: pd.DataFrame) -> None:
 def render_cleaning(df: pd.DataFrame, version: int) -> None:
     _section_header(
         "数据清洗",
-        "每一步都只作用在当前工作数据上，并自动加入撤销栈；原始数据会一直保留，直到你切换或移除数据源。",
+        "先预览规则与结果，再由你确认应用；每一步只作用在当前工作数据上并加入撤销栈，原始数据始终保留。",
     )
+    pending = st.session_state.get("pending_clean")
+    if pending:
+        with st.container(border=True):
+            st.markdown('<div class="tf-pending-title">待确认的清洗方案</div>', unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="tf-pending-rule"><b>规则与变更：</b>{html.escape(str(pending.get("rule") or ""))}</div>',
+                unsafe_allow_html=True,
+            )
+            st.markdown(
+                '<div class="tf-pending-meta">'
+                f'<span class="tf-tag tf-tag-lemon">行数 {int(pending.get("before_rows", 0)):,} → {len(pending.get("df")):,}</span>'
+                f'<span class="tf-tag tf-tag-sky">列数 {int(pending.get("before_cols", 0))} → {pending.get("df").shape[1]}</span>'
+                '<span class="tf-tag tf-tag-pink">尚未应用</span>'
+                "</div>",
+                unsafe_allow_html=True,
+            )
+            st.caption("确认前不会改动当前工作数据；取消后维持原样。确认后可在上方撤销。")
+            preview = pending.get("df")
+            if isinstance(preview, pd.DataFrame):
+                preview = preview.head(8).copy()
+                briefing = _ensure_briefing()
+                if briefing is not None and briefing.report.sensitive_fields:
+                    preview = mask_sensitive_frame(preview, briefing.report.sensitive_fields)
+                st.dataframe(preview, width="stretch", hide_index=True, height=min(360, 44 + 35 * max(1, len(preview))))
+                st.caption("仅预览前 8 行；敏感字段已脱敏。")
+            confirm_col, cancel_col, _ = st.columns([1.0, 1.0, 2.4])
+            with confirm_col:
+                st.button(
+                    "确认并应用",
+                    key="clean_confirm_apply",
+                    type="primary",
+                    icon=":material/check_circle:",
+                    width="stretch",
+                    on_click=_confirm_pending_cb,
+                )
+            with cancel_col:
+                st.button(
+                    "取消方案",
+                    key="clean_confirm_cancel",
+                    icon=":material/close:",
+                    width="stretch",
+                    on_click=_cancel_pending_cb,
+                )
+            st.caption("如需调整，可继续在下方生成新方案（新方案会替换当前待确认方案）；也可以先取消再操作。")
+
     undo_count = len(st.session_state.get("undo") or [])
     info_col1, info_col2, info_col3 = st.columns([1.15, 1.15, 2.1], vertical_alignment="center")
     with info_col1:
@@ -852,13 +1788,16 @@ def render_cleaning(df: pd.DataFrame, version: int) -> None:
                 key=f"miss_const_{version}",
             )
             st.caption("均值 / 中位数只作用于所选字段中的数值列；众数与常量可用于文本列。无法解析的数字不会写入数值列。")
-            submitted = st.form_submit_button("应用缺失值处理", type="primary", icon=":material/cleaning_services:", width="content")
+            submitted = st.form_submit_button("生成缺失值处理方案", type="primary", icon=":material/cleaning_services:", width="content")
             if submitted:
                 strategy = FILL_LABELS[strategy_label]
                 if strategy == "drop":
-                    _run_clean(lambda: drop_missing_rows(df, cols))
+                    _run_clean(lambda: drop_missing_rows(df, cols), title="缺失值处理")
                 else:
-                    _run_clean(lambda: fill_missing(df, cols, strategy, constant_value if strategy == "constant" else None))
+                    _run_clean(
+                        lambda: fill_missing(df, cols, strategy, constant_value if strategy == "constant" else None),
+                        title="缺失值处理",
+                    )
 
     # 2. 重复值处理 ---------------------------------------------------------
     with st.expander(f"重复值处理 · 当前 {duplicate_count:,} 行完全重复", expanded=False):
@@ -877,9 +1816,12 @@ def render_cleaning(df: pd.DataFrame, version: int) -> None:
                 key=f"dedupe_keep_{version}",
             )
             st.caption("只勾选部分字段时，这些字段取值都相同的行会被视为重复；更适合按业务主键去重。")
-            submitted = st.form_submit_button("删除重复行", type="primary", icon=":material/filter_alt:", width="content")
+            submitted = st.form_submit_button("生成去重方案", type="primary", icon=":material/filter_alt:", width="content")
             if submitted:
-                _run_clean(lambda: drop_duplicates(df, subset, "first" if keep_label.startswith("保留首次") else "last"))
+                _run_clean(
+                    lambda: drop_duplicates(df, subset, "first" if keep_label.startswith("保留首次") else "last"),
+                    title="重复值处理",
+                )
 
     # 3. 文本清理 -----------------------------------------------------------
     with st.expander(f"文本清理 · {len(text_fields)} 个文本字段可清理", expanded=False):
@@ -894,9 +1836,9 @@ def render_cleaning(df: pd.DataFrame, version: int) -> None:
                     key=f"text_cols_{version}",
                 )
                 st.caption("会去除首尾空白、合并连续空白，并把空字符串转为缺失值；不会修改数字或日期字段。")
-                submitted = st.form_submit_button("清理文本字段", type="primary", icon=":material/format_clear:", width="content")
+                submitted = st.form_submit_button("生成文本清理方案", type="primary", icon=":material/format_clear:", width="content")
                 if submitted:
-                    _run_clean(lambda: clean_text_columns(df, text_selected))
+                    _run_clean(lambda: clean_text_columns(df, text_selected), title="文本清理")
 
     # 4. 类型转换 -----------------------------------------------------------
     with st.expander("类型转换 · 文本 / 数值 / 日期互转", expanded=False):
@@ -915,9 +1857,12 @@ def render_cleaning(df: pd.DataFrame, version: int) -> None:
                 key=f"convert_target_{version}",
             )
             st.caption("转换为数值或日期时，无法解析的非空值会被置为缺失；包含小数的字段不能无损转换为整数。")
-            submitted = st.form_submit_button("转换字段类型", type="primary", icon=":material/sync_alt:", width="content")
+            submitted = st.form_submit_button("生成类型转换方案", type="primary", icon=":material/sync_alt:", width="content")
             if submitted:
-                _run_clean(lambda: convert_column_types(df, convert_cols, TYPE_LABELS_UI[target_label]))
+                _run_clean(
+                    lambda: convert_column_types(df, convert_cols, TYPE_LABELS_UI[target_label]),
+                    title="类型转换",
+                )
 
     # 5. 重命名与删除列 ------------------------------------------------------
     with st.expander("字段管理 · 重命名 / 删除字段", expanded=False):
@@ -934,9 +1879,9 @@ def render_cleaning(df: pd.DataFrame, version: int) -> None:
                     placeholder="例如：销售金额（万元）",
                     key=f"rename_new_{version}",
                 )
-                submitted = st.form_submit_button("重命名字段", type="primary", icon=":material/edit:", width="content")
+                submitted = st.form_submit_button("生成重命名方案", type="primary", icon=":material/edit:", width="content")
                 if submitted:
-                    _run_clean(lambda: rename_column(df, old_name, new_name))
+                    _run_clean(lambda: rename_column(df, old_name, new_name), title="重命名字段")
         with drop_tab:
             with st.form("form_drop", border=False):
                 drop_selected = st.multiselect(
@@ -949,9 +1894,9 @@ def render_cleaning(df: pd.DataFrame, version: int) -> None:
                 if len(drop_selected) >= len(columns_all) and columns_all:
                     st.caption("不能删除全部字段，请至少保留一列。")
                 st.caption("删除字段会立即反映到后续的统计、分组、图表与导出中。")
-                submitted = st.form_submit_button("删除所选字段", type="primary", icon=":material/delete:", width="content")
+                submitted = st.form_submit_button("生成删列方案", type="primary", icon=":material/delete:", width="content")
                 if submitted:
-                    _run_clean(lambda: drop_columns(df, drop_selected))
+                    _run_clean(lambda: drop_columns(df, drop_selected), title="删除字段")
 
     # 6. 计算列 -------------------------------------------------------------
     with st.expander("计算列 · 用四则运算生成新字段", expanded=False):
@@ -1010,7 +1955,7 @@ def render_cleaning(df: pd.DataFrame, version: int) -> None:
                     key=f"calc_decimals_{version}",
                 )
                 st.caption("除法遇到 0 时，该行结果会置为缺失；常数模式会忽略右侧字段选择。")
-                submitted = st.form_submit_button("创建计算列", type="primary", icon=":material/calculate:", width="content")
+                submitted = st.form_submit_button("生成计算列方案", type="primary", icon=":material/calculate:", width="content")
                 if submitted:
                     _run_clean(
                         lambda: add_calculated_column(
@@ -1021,8 +1966,25 @@ def render_cleaning(df: pd.DataFrame, version: int) -> None:
                             right_col=right_col if right_mode == "字段" else None,
                             right_value=None if right_mode == "字段" else float(right_value),
                             decimals=int(decimals),
-                        )
+                        ),
+                        title="计算列",
                     )
+
+    log_frame = _clean_log_frame()
+    if not log_frame.empty:
+        with st.expander(f"清洗变更记录 · {len(log_frame)} 步（可撤销 / 可恢复原始数据）", expanded=True):
+            st.dataframe(log_frame, width="stretch", hide_index=True, height=min(360, 44 + 35 * len(log_frame)))
+            st.caption("每一步都会记录规则与行列变化；撤销上一步会同步移除最后一条记录，恢复原始数据会清空全部记录。")
+            st.download_button(
+                "下载清洗变更记录 CSV",
+                data=_csv_export(log_frame),
+                file_name="清洗变更记录.csv",
+                mime="text/csv",
+                icon=":material/download:",
+                width="content",
+                key="dl_clean_log_csv",
+                on_click="ignore",
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -1526,7 +2488,11 @@ def render_export(df: pd.DataFrame, version: int) -> None:
     filename = str(st.session_state.get("filename") or "")
     stem = _safe_stem(filename)
     row_count = len(df)
-    excel_disabled = row_count > EXCEL_ROW_LIMIT
+    raw_rows = len(raw) if raw is not None else 0
+    excel_disabled = max(row_count, raw_rows) > EXCEL_ROW_LIMIT
+    briefing = _ensure_briefing()
+    report = briefing.report if briefing is not None else None
+    log_frame = _clean_log_frame()
 
     overview = column_overview(df)
     summary = st.session_state.get("summary_result")
@@ -1539,13 +2505,21 @@ def render_export(df: pd.DataFrame, version: int) -> None:
 
     kpi1, kpi2, kpi3 = st.columns(3)
     kpi1.metric("当前数据", f"{row_count:,} 行 × {df.shape[1]} 列", border=True)
-    kpi2.metric("清洗步骤", f"{len(st.session_state.get('undo') or [])} 步", border=True)
+    kpi2.metric("清洗步骤", f"{len(st.session_state.get('clean_log') or [])} 步", border=True)
     kpi3.metric("Excel 导出上限", f"{EXCEL_ROW_LIMIT:,} 行", border=True)
 
     if excel_disabled:
+        largest = max(row_count, raw_rows)
         st.warning(
-            f"当前数据有 {row_count:,} 行，超过 Excel 工作簿导出上限 {EXCEL_ROW_LIMIT:,} 行。"
+            f"当前数据或原始快照有 {largest:,} 行，超过 Excel 工作簿导出上限 {EXCEL_ROW_LIMIT:,} 行。"
             "CSV 导出不受影响；如需 Excel，请先在「数据清洗」中减少数据量，或改用 CSV。"
+        )
+    if report is not None and report.sensitive_fields:
+        st.markdown(
+            '<div class="tf-privacy-inline"><b>隐私提示：</b>原始数据 / 当前数据包含疑似敏感字段 '
+            + "、".join(f"「{html.escape(name)}」" for name in report.sensitive_fields)
+            + "；首轮样例已脱敏，但导出的工作簿保存的是完整数据，对外传播前请先脱敏。</div>",
+            unsafe_allow_html=True,
         )
 
     csv_data = _csv_export(df)
@@ -1556,7 +2530,11 @@ def render_export(df: pd.DataFrame, version: int) -> None:
             "原始数据": raw if raw is not None else df,
             "当前数据": df,
             "字段概览": overview,
+            "清洗记录": log_frame,
         }
+        if report is not None:
+            sheets["问题清单"] = issue_frame(report.issues)
+            sheets["预处理报告"] = sections_frame(report.sections)
         if summary is not None:
             sheets["汇总统计"] = summary
         if group_display is not None:
@@ -1598,7 +2576,7 @@ def render_export(df: pd.DataFrame, version: int) -> None:
     with col3:
         with st.container(border=True):
             _sub_title("完整分析工作簿 · Excel")
-            st.caption("原始数据 + 当前数据 + 字段概览 + 汇总统计；已生成的分组汇总、归类频次也会一并写入。")
+            st.caption("原始数据 + 当前数据 + 字段概览 + 清洗记录 + 首轮问题清单 / 预处理报告 + 汇总统计；已生成的分组汇总、归类频次也会一并写入。")
             st.download_button(
                 "下载分析工作簿",
                 data=workbook_data,
@@ -1611,8 +2589,13 @@ def render_export(df: pd.DataFrame, version: int) -> None:
                 on_click="ignore",
             )
 
-    all_sheets = ["原始数据", "当前数据", "字段概览", "汇总统计", "分组汇总", "分类频次"]
-    included = ["原始数据", "当前数据", "字段概览"]
+    all_sheets = [
+        "原始数据", "当前数据", "字段概览", "清洗记录", "问题清单", "预处理报告",
+        "汇总统计", "分组汇总", "分类频次",
+    ]
+    included = ["原始数据", "当前数据", "字段概览", "清洗记录"]
+    if report is not None:
+        included.extend(["问题清单", "预处理报告"])
     if summary is not None:
         included.append("汇总统计")
     if group_display is not None:
@@ -1628,6 +2611,7 @@ def render_export(df: pd.DataFrame, version: int) -> None:
         '<div class="tf-export-note">'
         "<div><b>本次「完整分析工作簿」包含情况</b>：绿色标签为已包含，灰色标签为尚未生成。</div>"
         f'<div class="tf-tags-row">{sheet_tags}</div>'
+        "清洗记录为确认应用的手动清洗步骤；问题清单与预处理报告来自首轮分析（原始快照）。"
         "分组汇总与分类频次来自「分组统计」页最近一次生成的结果；如果希望包含它们，请先到该页确认字段与指标。"
         "统计汇总默认包含全部数值字段的核心指标；Excel 工作表自动设置表头样式、冻结首行、筛选与列宽。"
         "</div>",
@@ -1660,7 +2644,9 @@ for tab, label in zip(tabs, TAB_LABELS):
     if not tab.open:
         continue
     with tab:
-        if label == TAB_OVERVIEW:
+        if label == TAB_BRIEF:
+            render_briefing()
+        elif label == TAB_OVERVIEW:
             render_overview(working_df)
         elif label == TAB_CLEAN:
             render_cleaning(working_df, current_version)

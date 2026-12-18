@@ -35,8 +35,8 @@ class TableParseError(ValueError):
 # ---------------------------------------------------------------------------
 
 
-def decode_text(data: bytes) -> str:
-    """按常见中文环境编码依次尝试解码文本。"""
+def detect_text_encoding(data: bytes) -> str:
+    """探测文本编码，返回实际用于解码的编码名。"""
     if not data:
         raise TableParseError("文件内容为空。")
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
@@ -50,8 +50,17 @@ def decode_text(data: bytes) -> str:
             continue
         if "\x00" in text:
             raise TableParseError("文件似乎不是纯文本，请确认上传的是 CSV/TSV/TXT 或 XLSX 文件。")
-        return text
+        return encoding
     raise TableParseError("无法识别文本编码，请将文件另存为 UTF-8 后重试。")
+
+
+def decode_text(data: bytes) -> str:
+    """按常见中文环境编码依次尝试解码文本。"""
+    encoding = detect_text_encoding(data)
+    try:
+        return data.decode(encoding)
+    except UnicodeDecodeError as exc:  # pragma: no cover - detect_text_encoding 已先验证
+        raise TableParseError("无法识别文本编码，请将文件另存为 UTF-8 后重试。") from exc
 
 
 def detect_delimiter(text: str, suffix: str = ".csv") -> str:

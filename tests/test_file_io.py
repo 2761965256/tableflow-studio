@@ -16,6 +16,7 @@ from tableflow.file_io import (
     dataframes_to_excel_bytes,
     decode_text,
     detect_delimiter,
+    detect_text_encoding,
     normalize_columns,
     parse_table_bytes,
 )
@@ -45,6 +46,13 @@ class TestDecodeAndDelimiter:
     def test_empty(self):
         with pytest.raises(TableParseError):
             decode_text(b"")
+
+    def test_detect_text_encoding(self):
+        assert detect_text_encoding(codecs.BOM_UTF8 + "姓名,分数\n".encode("utf-8")) == "utf-8-sig"
+        assert detect_text_encoding("姓名,城市\n李四,成都\n".encode("gb18030")) == "gb18030"
+        assert detect_text_encoding("列一\t列二\n1\t2\n".encode("utf-16")) == "utf-16"
+        with pytest.raises(TableParseError):
+            detect_text_encoding(b"")
 
     @pytest.mark.parametrize(
         ("text", "suffix", "expected"),

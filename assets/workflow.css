@@ -1,0 +1,371 @@
+/* 首轮分析、场景库、需求确认与执行结果样式（与 styles.css 的同一套变量配合） */
+
+/* 可复制提示词：允许换行，避免在双列需求卡片中被横向裁切。 */
+pre {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+}
+
+pre code {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  font-size: 0.78rem !important;
+  line-height: 1.65 !important;
+}
+
+.tf-file-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.2rem 0 0.85rem;
+}
+
+.tf-file-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.8rem;
+  margin: 0.15rem 0 0.7rem;
+  color: #46556b;
+  font-size: 0.92rem;
+  line-height: 1.7;
+}
+
+.tf-file-line b {
+  color: var(--tf-ink);
+  font-weight: 650;
+}
+
+.tf-field-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0.8rem;
+}
+
+.tf-field-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.18rem 0.55rem;
+  border: 1px solid #e4e9f1;
+  border-radius: 8px;
+  background: #fbfcfe;
+  color: #334155;
+  font-size: 0.82rem;
+}
+
+.tf-field-chip span {
+  color: #8a97a8;
+  font-size: 0.74rem;
+}
+
+.tf-tag-dot {
+  display: inline-block;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 999px;
+  background: currentColor;
+  margin-right: 0.16rem;
+}
+
+.tf-tag-muted {
+  background: #f1f5f9;
+  color: #526277;
+}
+
+.tf-report-card {
+  height: 100%;
+  margin-bottom: 0.85rem;
+  padding: 1rem 1.05rem 0.9rem;
+  border: 1px solid var(--tf-line);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffffff 0%, #fcfdff 100%);
+  box-shadow: 0 12px 24px -30px rgba(15, 23, 42, 0.4);
+}
+
+.tf-report-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-bottom: 0.55rem;
+}
+
+.tf-report-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.tf-report-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 1.65rem;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 8px;
+  background: var(--tf-lemon-soft);
+  color: var(--tf-lemon-ink);
+  font-size: 0.83rem;
+  font-weight: 700;
+}
+
+.tf-report-title {
+  color: var(--tf-ink);
+  font-size: 0.97rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.tf-report-items {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: #46556b;
+  font-size: 0.85rem;
+  line-height: 1.68;
+}
+
+.tf-report-items li + li { margin-top: 0.35rem; }
+
+.tf-issue-table-title {
+  margin-top: 0.35rem;
+  margin-bottom: 0.45rem;
+  color: var(--tf-ink);
+  font-weight: 650;
+}
+
+.tf-scene-library {
+  margin-top: 0.45rem;
+}
+
+.tf-scene-cat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.75rem 0.85rem;
+  margin-bottom: 0.55rem;
+  border: 1px solid var(--tf-line);
+  border-radius: 12px;
+  background: #fcfdff;
+}
+
+.tf-scene-cat-name {
+  color: #344158;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.tf-scene-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.tf-scene-chip {
+  display: inline-flex;
+  padding: 0.2rem 0.58rem;
+  border: 1px solid #e5e9f0;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #46556b;
+  font-size: 0.82rem;
+}
+
+.tf-scene-match-card {
+  height: 100%;
+  padding: 0.9rem 0.95rem;
+  border: 1px solid var(--tf-line);
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.tf-scene-match-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  margin-bottom: 0.45rem;
+}
+
+.tf-scene-rank {
+  color: #8a97a8;
+  font-size: 0.78rem;
+}
+
+.tf-scene-name {
+  color: var(--tf-ink);
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1.45;
+  margin-bottom: 0.4rem;
+}
+
+.tf-scene-basis {
+  color: #526277;
+  font-size: 0.83rem;
+  line-height: 1.65;
+}
+
+.tf-need-card-caption {
+  margin: 0.35rem 0 0.15rem;
+  color: #8a97a8;
+  font-size: 0.74rem;
+  letter-spacing: 0.02em;
+}
+
+.tf-need-hint {
+  color: #66758b;
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+
+.tf-guide-panel {
+  margin-top: 0.75rem;
+  padding: 1rem 1.05rem;
+  border: 1px solid #edd794;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffdf7 0%, #fffaf0 100%);
+}
+
+.tf-guide-heading {
+  color: var(--tf-ink);
+  font-size: 0.96rem;
+  font-weight: 700;
+  margin-bottom: 0.55rem;
+}
+
+.tf-guide-restate {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.35rem;
+  margin-bottom: 0.65rem;
+}
+
+.tf-guide-row {
+  display: grid;
+  grid-template-columns: 5.4rem 1fr;
+  gap: 0.5rem;
+  align-items: start;
+  color: #46556b;
+  font-size: 0.86rem;
+  line-height: 1.65;
+}
+
+.tf-guide-row b {
+  color: #5b4300;
+  font-weight: 650;
+}
+
+.tf-guide-note {
+  border-left: 3px solid var(--tf-lemon);
+  padding: 0.15rem 0 0.15rem 0.7rem;
+  color: #526277;
+  font-size: 0.82rem;
+  line-height: 1.65;
+  margin: 0.55rem 0 0.75rem;
+}
+
+.tf-result-panel {
+  margin-top: 0.75rem;
+  padding: 0.95rem 1.05rem;
+  border: 1px solid #cfe7da;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fbfffd 0%, #f7fcf9 100%);
+}
+
+.tf-result-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--tf-ink);
+  font-size: 0.96rem;
+  font-weight: 700;
+  margin-bottom: 0.4rem;
+}
+
+.tf-result-columns {
+  margin: 0.15rem 0 0.1rem;
+  color: #526277;
+  font-size: 0.82rem;
+}
+
+.tf-result-section-label {
+  margin: 1rem 0 0.3rem;
+  color: #344158;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.tf-result-list {
+  margin: 0.1rem 0 0.2rem;
+  padding-left: 1.12rem;
+  color: #46556b;
+  font-size: 0.85rem;
+  line-height: 1.7;
+}
+
+.tf-result-list li + li { margin-top: 0.35rem; }
+
+.tf-pending-card {
+  padding: 1.05rem 1.1rem;
+  border: 1px solid #edd794;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffdf7 0%, #fffaf0 100%);
+}
+
+.tf-pending-title {
+  color: var(--tf-ink);
+  font-size: 1rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+
+.tf-pending-rule {
+  color: #46556b;
+  font-size: 0.9rem;
+  line-height: 1.75;
+  margin-bottom: 0.6rem;
+}
+
+.tf-pending-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.7rem;
+}
+
+.tf-privacy-inline {
+  color: #8a4b1e;
+  background: #fff4e5;
+  border: 1px solid #f6d8b5;
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.82rem;
+  line-height: 1.65;
+  margin: 0.35rem 0 0.65rem;
+}
+
+.tf-question-list {
+  margin: 0.45rem 0 0.25rem;
+  padding-left: 1.12rem;
+  color: #46556b;
+  font-size: 0.86rem;
+  line-height: 1.72;
+}
+
+.tf-question-list li + li { margin-top: 0.35rem; }
+
+.tf-question-list b { color: #5b4300; }
+
+.tf-guide-toggle-row {
+  margin-top: 0.35rem;
+}
+
+@media (max-width: 1000px) {
+  .tf-guide-row { grid-template-columns: 1fr; gap: 0.08rem; }
+}
