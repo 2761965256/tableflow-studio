@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 测试与本地临时文件
+.pytest_cache/
+.pytest_tmp/
+pytest-cache-files-*/
+.tmp/
+.coverage
+htmlcov/
+
+# 本地工具（便携 Git、gh、浏览器驱动等，不纳入版本库）
+.tools/
+
+# Streamlit 机密信息（本应用不需要，但避免误提交）
+.streamlit/secrets.toml
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
